@@ -1,0 +1,11 @@
+{
+  "name": "@local/dsh-team-project",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
