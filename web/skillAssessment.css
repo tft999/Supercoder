@@ -1,0 +1,95 @@
+.sa-panel {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7f9fc;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.sa-panel details {
+  margin: 10px 0;
+}
+.sa-panel ol {
+  padding-left: 24px;
+}
+.sa-header,
+.sa-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sa-header button {
+  margin-left: auto;
+}
+.sa-actions {
+  margin: 12px 0;
+}
+.sa-header span {
+  padding: 2px 9px;
+  border-radius: 6px;
+  color: #344e78;
+  background: #e7eefb;
+}
+.sa-header [data-health="passed"] {
+  background: #dcf4e9;
+  color: #146449;
+}
+.sa-header [data-health="failed"],
+.sa-warning,
+.sa-panel [role="alert"] {
+  background: #fff1df;
+  color: #92410b;
+  padding: 4px 8px;
+}
+.sa-rule {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto minmax(130px, 1.4fr) auto;
+  gap: 6px;
+  margin: 8px 0;
+}
+.sa-panel .sa-rule select,
+.sa-panel .sa-rule input {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  border: 1px solid #cfdbeb;
+  border-radius: 8px;
+  padding: 7px;
+}
+
+.st-trials,
+.st-record {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.st-scores {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.st-scores > div {
+  flex: 1;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 9px;
+}
+.st-scores b {
+  display: block;
+  font-size: 19px;
+}
+.st-trials table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.st-trials td,
+.st-trials th {
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}

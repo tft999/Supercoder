@@ -2,13 +2,33 @@
 
 默认首页是[我的工作台](http://127.0.0.1:8030/)。左侧可以进入个人空间、共享空间、我的工作环境和全局搜索。
 
-## 智能演化演示
+[产品介绍与展望（36 页 PPT）](docs/Supercoder-product-outlook.pptx) · [北辰仓配演示指南](demo-materials/北辰仓配演示指南.md)
 
-安装依赖并构建桌面前端后，执行 `python demo-materials/space_preview.py --lab --port 8040`。按终端输出的地址和随机密码登录，使用 lead 查看「智能演化验收组 → 智能演化 → 团队贡献池 → 查看草稿」。dev 可体验成员贡献，reader 可验证只读边界。端口占用时可改用其他端口。
+前端构建后，运行 `python demo-materials/final_showcase.py --port 8032` 启动独立演示，或用 `--check` 仅验证初始化。演示稿第 32–36 页为产品展望。
 
-该模式在临时目录生成知识库、团队、项目、版本、冻结任务、贡献与草稿。缓存刷新案例使用固定的本地模拟响应，不能用于评价模型效果。退出后临时数据清除。真实模型接入见[第五轮设计](docs/architecture/09-skill-evolution-lab.md)。
+## 桌面端共享空间演示
 
-## 待完成
+安装依赖并构建前端后，执行 `python demo-materials/space_preview.py --port 8040`。按终端输出的随机密码以 lead 登录，在「共享空间 → 平台研发组 → 能力资源」打开 review-changes，进入「版本与记录」查看发布内容和反馈。端口被占用时可另选端口。
+
+演示使用临时数据。旧版共享空间实验已下线，旧书签和本地数据的处理见[兼容说明](docs/architecture/09-skill-evolution-lab.md)。
+
+## 团队 Skill 版本质量
+
+在桌面端「共享空间 → 能力资源 → Skill → 版本与记录」展开发布版本，点击「查看质量评估」。负责人和维护人可冻结规则并检查正文和附件，成员可查看证据。详见[评估契约与版本溯源](docs/architecture/11-skill-assessment.md)。
+
+在同一页面点击「查看评测计划」可对照无 Skill、基线和候选版本。共享空间演示中的 offer-docx 提供两版 Word 策略和 10 个本地固定用例。其他资源的测试集和验证器配置见[任务效果对照](docs/architecture/12-skill-task-trials.md)。
+
+待审修订可直接查看发布前质量报告并运行任务对照。历史版本可查看恢复影响。建议仅供人工审核参考，详见[生命周期与发布建议](docs/architecture/13-skill-governance.md)。
+
+桌面端「共享空间 → 质量中心」汇总发布版和待审风险。负责人可按版本查看趋势、助手和项目推荐路径，指派治理任务并复核结果。详见[共享空间资源质量中心](docs/architecture/14-space-quality-center.md)。
+
+在「待办」打开治理任务，点击任务上的版本号核对原发布内容。负责人可在「审核中心」按名称查找任务和送审版本。「复核结果」处理治理任务，「审核版本」决定是否发布。
+
+### 改进提案与发布复核
+
+在「共享空间 → 能力资源 → Skill → 改进提案」选定一条固定回归用例，可关联同版反馈和治理任务。提交修订后，回到提案关联待审内容，手动录入回放结果。关联提案全部核验通过后，负责人才能批准该修订。发布后用正式版再次复核，失败则重新修订。操作与接口详见[改进提案与发布复核](docs/architecture/15-skill-improvements.md)。
+
+## 后续工作
 
 - [ ] [借鉴 SkillWiki 建设 Skill 质量评估](docs/architecture/10-skill-quality-lifecycle-todo.md#质量评估)
 - [ ] [借鉴 SkillWiki 完善 Skill 生命周期管理](docs/architecture/10-skill-quality-lifecycle-todo.md#生命周期管理)

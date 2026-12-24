@@ -50,8 +50,20 @@ def migrate(c):
     market_review.migrate(c)
     import quality
     import desk_admin
+    import skill_assessment
+    import skill_trials
+    import quality_center
 
     quality.migrate(c)
+    skill_assessment.migrate(c)
+    skill_trials.migrate(c)
+    quality_center.migrate(c)
+    import skill_datasets
+
+    skill_datasets.migrate(c)
+    import skill_improvements
+
+    skill_improvements.migrate(c)
     desk_admin.migrate(c)
     import space_ipd
 
@@ -354,15 +366,18 @@ def home(user=User):
                 "SELECT id,library,title,kind,author,updated FROM kb_items WHERE library=? ORDER BY updated DESC,rowid DESC LIMIT 8",
                 b["id"],
             )
+        import quality_center
+
+        quality_work = quality_center.pending(c, user)
         for team in teams:
-            team["skill_reviews"] = (
-                c.execute(
-                    "SELECT count(*) FROM desk_skills WHERE team=? AND state='pending'",
-                    (team["id"],),
-                ).fetchone()[0]
+            team["quality_work"] = quality_work.get(team["id"], [])
+            team["pending_capabilities"] = (
+                rows(c, """SELECT id,name,revision,resource_kind FROM desk_skills
+                    WHERE team=? AND state='pending' ORDER BY updated, id""", team["id"])
                 if team["role"] == "lead"
-                else 0
+                else []
             )
+            team["skill_reviews"] = len(team["pending_capabilities"])
             team["reviews"] = (
                 c.execute(
                     """SELECT count(*) FROM kb_access_requests r
@@ -396,13 +411,15 @@ def home(user=User):
             effective_skills=resource_policy.effective(
                 c, user, spaces.environment(c, user)["id"]
             ),
-            space_evolution=True,
             environment_choices=True,
             resource_directory=True,
             resource_discovery=True,
             assistants_enabled=True,
             ipd_enabled=True,
             skills_enabled=True,
+            quality_center_enabled=True,
+            datasets_enabled=True,
+            harness_api_version=2,
             skill_updates=c.execute(
                 """SELECT
                 (SELECT count(*) FROM desk_skill_updates WHERE username=?) +

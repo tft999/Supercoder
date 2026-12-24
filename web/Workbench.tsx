@@ -1,13 +1,15 @@
-import { lazy, Suspense } from "react";
+import { SkillDatasets } from "./SkillDatasets";
 import { ProjectIndex, SpacePeople, useDesktopSpace } from "./SpaceDesktop";
 import { Discovery } from "./Discovery";
 import { SpaceProject } from "./SpaceProject";
+import { QualityCenter } from "./QualityCenter";
 import { TeamSkills } from "./TeamSkills";
 import { ResourceMarket } from "./ResourceMarket";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import {
   BookOpen,
   LibraryBig,
+  Database,
   FileText,
   ArrowUpRight,
   ArrowRight,
@@ -218,6 +220,15 @@ function Pending({
   data?: Row;
   full?: boolean;
 }) {
+  const desktop = useDesktopSpace();
+  const quality = desktop
+    ? state.spaces.flatMap((space: Row) =>
+        (space.quality_work || []).map((task: Row) => ({
+          ...task,
+          space: space.name,
+        })),
+      )
+    : [];
   const skills = state.spaces.filter((t: Row) => t.skill_reviews > 0);
   const reviews = state.spaces.filter((t: Row) => t.reviews > 0);
   const pending = state.spaces.filter((t: Row) =>
@@ -230,6 +241,7 @@ function Pending({
     !state.inbox.length &&
     !pending.length &&
     !drafts.length &&
+    !quality.length &&
     !skills.length &&
     !reviews.length
   )
@@ -267,11 +279,27 @@ function Pending({
           <ChevronRight />
         </a>
       )}
+      {quality.map((t: Row) => (
+        <a
+          className="wb-entry"
+          key={t.id}
+          href={"#space/" + t.team + "/quality/" + t.id}
+        >
+          {t.space} ·{" "}
+          {t.action === "review"
+            ? "复核治理结果"
+            : t.action === "reassign"
+              ? "重新指派"
+              : "处理治理任务"}{" "}
+          · {t.name} v{t.version}
+          <ChevronRight />
+        </a>
+      ))}
       {skills.map((t: Row) => (
         <a
           key={"skill" + t.id}
           className="wb-entry"
-          href={"#space/" + t.id + "/skills"}
+          href={"#space/" + t.id + (desktop ? "/skills/pending" : "/skills")}
         >
           {t.name} · {t.skill_reviews} 项能力待审核
           <ChevronRight />
@@ -667,8 +695,6 @@ export function Workbench({ state, books, save, children }: Props) {
   );
 }
 
-const SpaceLab = lazy(() => import("./SpaceLab"));
-
 export function SpaceHub({
   memory,
   refresh,
@@ -679,10 +705,12 @@ export function SpaceHub({
   space,
   tab,
   projectId,
+  sectionEntry,
 }: Props & {
   space: Row;
   tab: string;
   projectId?: string;
+  sectionEntry?: string;
   memory: Map<string, Row>;
   refresh: () => void;
 }) {
@@ -693,6 +721,11 @@ export function SpaceHub({
   const desktop = useDesktopSpace();
   const shared = space.kind === "shared",
     lead = space.role === "lead";
+  const quality =
+    desktop &&
+    shared &&
+    state.quality_center_enabled &&
+    (lead || space.role === "member");
   const hasProjects = space.projects?.some((p: Row) => p.enabled);
   const tabs = [
     ...(shared ? [["overview", "概览"]] : []),
@@ -709,8 +742,8 @@ export function SpaceHub({
           ],
         ]
       : []),
+    ...(quality ? [["quality", "质量中心"]] : []),
     ["recent", "最近更新"],
-    ...(desktop && shared && state.space_evolution ? [["evolution", "智能演化 · LAB"]] : []),
     ...(state.catalog_enabled && shared && lead
       ? [
           [
@@ -726,8 +759,9 @@ export function SpaceHub({
         ]
       : []),
   ];
-  const active = tabs.some(([v]) => v === tab)
-    ? tab
+  const requested = desktop && shared && tab === "evolution" ? "overview" : tab;
+  const active = tabs.some(([v]) => v === requested)
+    ? requested
     : hasProjects
       ? "ipd"
       : "books";
@@ -819,11 +853,6 @@ export function SpaceHub({
         ))}
       </nav>
       {error && <p role="alert">{error}</p>}
-      {active === "evolution" && (
-        <Suspense fallback={<p>正在打开空间实验…</p>}>
-          <SpaceLab key={space.id} team={space.id} />
-        </Suspense>
-      )}
       {active === "overview" && (
         <div className={desktop ? "sd-overview" : "wb-grid"}>
           <div className={desktop ? "sd-stack" : "sd-flat"}>
@@ -894,6 +923,20 @@ export function SpaceHub({
                   <ChevronRight />
                 </a>
               )}
+              {quality && (
+                <a className="wb-entry" href={root + "quality"}>
+                  <ArrowUpRight />
+                  <span>资源质量中心</span>
+                  <ChevronRight />
+                </a>
+              )}
+              {quality && state.datasets_enabled && (
+                <a className="wb-entry" href={root + "quality/datasets"}>
+                  <Database />
+                  <span>评测集</span>
+                  <ChevronRight />
+                </a>
+              )}
               {state.catalog_enabled && lead && (
                 <a className="wb-entry" href={root + "market"}>
                   <ArrowUpRight />
@@ -917,8 +960,27 @@ export function SpaceHub({
         ))}
       {active === "skills" && (
         <TeamSkills
+          initialId={desktop && sectionEntry?.startsWith("improve-") ? sectionEntry.slice(8) : undefined}
+          pendingOnly={desktop && lead && sectionEntry === "pending"}
           space={space}
           assistants={state.assistants_enabled}
+          refresh={refresh}
+        />
+      )}
+      {active === "quality" && state.datasets_enabled && (
+        <div className="ds-tabs" role="navigation" aria-label="质量中心导航">
+          <a aria-current={sectionEntry!=="datasets"?"page":undefined} href={root+"quality"}>质量概览与任务</a>
+          <a aria-current={sectionEntry==="datasets"?"page":undefined} href={root+"quality/datasets"}>评测集</a>
+        </div>
+      )}
+      {active === "quality" && sectionEntry==="datasets" && state.datasets_enabled ? (
+        <SkillDatasets team={space.id} />
+      ) : active === "quality" && (
+        <QualityCenter
+          taskId={sectionEntry}
+          key={space.id}
+          space={space}
+          user={state.user}
           refresh={refresh}
         />
       )}

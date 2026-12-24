@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import sys
-import json
 import hashlib
 
 if len(sys.argv) != 2:
@@ -17,15 +16,13 @@ sys.path[:0] = [
 
 
 def main():
-    import lab_drafts
     import skill_review
     import team_skills
-    from space_lab_model import GOOD
     from skillwiki.layers.skill_governance.evidence_gate import decide_evidence_gate
     from skillwiki.layers.skill_runtime.verifier import evaluate_verifier_specs
 
     # Synthetic observations and evaluation metadata, not a replay of the skill.
-    md = lab_drafts.render(json.dumps(GOOD), [dict(id="E1", result="passed")])
+    md = "---\nname: cache-sync\ndescription: 多节点刷新\n---\n先校验时间戳"
     name, _ = team_skills.parse(md)
     rule = [dict(type="json_equals", path="output.name", value=name)]
     for actual, expected in [(name, True), ("different", False)]:

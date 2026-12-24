@@ -213,6 +213,21 @@ def run(api, identity, cwd, data):
     project = next(
         (p for p in full["contexts"] if p["id"] == link.get("project_id")), None
     )
+    directory_project = (project or {}).get("id", "")
+    spaces = {t["id"]: t["name"] for t in full.get("spaces", [])}
+    choices = {
+        p["id"]: p for p in full["contexts"]
+        if not p["repository"] or p["repository"] == repo
+    }
+    selected_env = data.get("sessionEnvironment")
+    if selected_env:
+        project = choices.get(selected_env.get("id"))
+        if selected_env.get("scope") != scope or not project:
+            if action != "panel":
+                raise ValueError("会话环境已失效，请重新选择")
+            return dict(environmentExpired=True)
+        if action == "apply" and data.get("mode") in ("bind","unbind","connect","directory"):
+            raise ValueError("请先在会话智能体中恢复目录环境")
     ipd = (project or {}).get("ipd")
     matches = [
         g
@@ -262,18 +277,35 @@ def run(api, identity, cwd, data):
             api, identity, cwd, snapshot, data["mode"], data.get("target", ""), True
         )
         return dict(override=None)
+    if action == "usage":
+        if data.get("account") != account:
+            raise ValueError("登录账号已变化，请刷新")
+        return request("/quality/harness-usage")
+    if action in ("case_options","case_save"):
+        if data.get("account") != account or not full.get("harness_api_version"):
+            raise ValueError("请核对登录账号并升级 Supercoder 服务")
+        sid=data["item"]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+",sid):
+            raise ValueError("无效 Skill")
+        route="/quality/harness/"+sid
+        if action=="case_options":
+            return dict(request(route,version=data["version"]),api=api)
+        if not data.get("confirmed"):
+            raise ValueError("请先确认用例")
+        return request(route,dict(data["sample"],version=data["version"],turn_ref=data["turn_ref"]))
     if action == "feedback":
         if not data.get("confirmed") or data.get("account") != account:
             raise ValueError("登录账号已变化，请重新选择")
         return request("/quality", data["feedback"])
 
-    def discover(query, intent, limit, resource=""):
+    def discover(query, intent, limit, resource="", *, market=False):
         if not full.get("resource_discovery"):
             return dict(hits=[], mode="unavailable")
         result = request(
             "/resources/search",
             dict(
                 query=query[:300],
+                scope="market" if market else "available",
                 intent=intent,
                 project=(project or {}).get("id", ""),
                 limit=limit,
@@ -288,15 +320,25 @@ def run(api, identity, cwd, data):
     if action in ("resource_search", "resource_recommend", "resource_detail"):
         if data.get("scope", scope) != scope:
             raise ValueError("目录或账号已变化，请刷新")
-        key = data.get("id", "") if action == "resource_detail" else ""
-        if action == "resource_detail" and not key:
+        # The installed Harness tools already accept query and id. Keep unprefixed
+        # searches in the user's normal scope, including automatic recommendations.
+        detail = action == "resource_detail"
+        value = data.get("id" if detail else "query", "").strip()
+        market = value.startswith(("市场：", "市场:", "market:"))
+        if market:
+            value = value.split("：" if value.startswith("市场：") else ":", 1)[1].strip()
+        if detail and not value:
             raise ValueError("请选择资源")
-        return discover(
-            data.get("query", "").strip(),
+        result = discover(
+            "" if detail else value,
             "recommend" if action == "resource_recommend" else "search",
             6,
-            key,
+            value if detail else "",
+            market=market,
         )
+        if market:
+            result["scope"] = "market"
+        return result
     pid = (project or {}).get("id", "")
     agents = None
     active = None
@@ -512,6 +554,7 @@ def run(api, identity, cwd, data):
         return dict(
             ipd=ipd,
             assistants=agents,
+            harnessApi=full.get("harness_api_version",0),
             discovery=bool(full.get("resource_discovery")),
             matches=matches if not project or project["repository"] == repo else [],
             stageResources=next(
@@ -525,10 +568,14 @@ def run(api, identity, cwd, data):
                 [],
             ),
             skills=skills,
+            directoryProject=directory_project,
+            environmentOverride=bool(selected_env),
+            spaceName=spaces.get((ipd or {}).get("team"), ""),
             projects=[
-                dict(id=p["id"], name=p["name"])
-                for p in full["contexts"]
-                if not p["repository"] or p["repository"] == repo
+                dict(id=p["id"], name=p["name"], active=bool(p.get("active")),
+                     space=spaces.get((p.get("ipd") or {}).get("team"), ""),
+                     project=(p.get("ipd") or {}).get("name",""))
+                for p in choices.values()
             ],
             account=account,
             scope=scope,

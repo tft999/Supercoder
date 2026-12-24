@@ -91,6 +91,69 @@ def check(folder):
         )["id"]
         action = "/skills/" + sid + "/action"
         post(action, action="publish", revision=1)
+        assert call("panel")["harnessApi"] == 2
+        origin = dict(account="dev", item=sid, version=1)
+        assert not call("case_options", **origin)["items"]
+        ref = "1234567890abcdef1234"
+        sample = dict(
+            name="代码审查",
+            title="DSH 任务",
+            revision=0,
+            input="检查代码",
+            expected=" 无错误 ",
+            rule="equals",
+        )
+
+        def save_sample():
+            return call(
+                "case_save", **origin, confirmed=True, turn_ref=ref, sample=sample
+            )
+
+        result = save_sample()
+        assert result["revision"] == 1
+        sample.update(
+            dataset=result["id"], revision=1, name="再次审查", input="检查文档"
+        )
+        assert save_sample()["revision"] == 2
+        try:
+            save_sample()
+        except ValueError as e:
+            assert "新版本" in str(e)
+        else:
+            raise AssertionError("stale revision accepted")
+        for category in ("used", "error"):
+            call(
+                "feedback",
+                account="dev",
+                confirmed=True,
+                feedback=dict(
+                    resource=sid,
+                    version=1,
+                    kind="skill",
+                    category=category,
+                    note="测试",
+                    turn_ref=ref,
+                ),
+            )
+        with db._cursor() as c:
+            assert (
+                c.execute(
+                    "SELECT count(*) FROM harness_feedback WHERE turn_ref=?", (ref,)
+                ).fetchone()[0]
+                == 2
+            )
+            assert (
+                json.loads(
+                    c.execute(
+                        "SELECT cases FROM skill_datasets WHERE revision=2"
+                    ).fetchone()[0]
+                )[0]["expected"]
+                == " 无错误 "
+            )
+        usage = call("usage", account="dev")
+        assert (
+            len(usage) == 1 and usage[0]["turn_ref"] == ref and usage[0]["version"] == 1
+        )
         project = call("panel")["project"]
         second = post("/contexts", name="第二项目", libraries=[], activate=False)["id"]
         post(action, action="enable", revision=2, version=1, project=project)

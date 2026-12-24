@@ -12,13 +12,13 @@ from time import monotonic
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output" / "verification"
 SUITES = {
-    "backend": """space_lab_flow space_lab_model project_identity_flow resource_identity_flow resource_policy_flow team_skills_flow
+    "backend": """skill_version_quality skill_assessment_flow skill_trials_flow skill_governance_flow quality_center_flow skill_datasets_flow project_identity_flow resource_identity_flow resource_policy_flow team_skills_flow
  team_library space_workflows capabilities_flow assistants_flow resource_discovery_flow
  space_review_flow space_ipd_flow desk_maintenance operations_flow library_catalog_flow library_resources_flow
  harness_knowledge desk_projects team mcp_create""",
     "learning": """offer_check skill_revision skill_conditions storage background_learning restart_chain
  market wiki_growth workshop""",
-    "browser": """desk_navigation resource_desktop task_desktop review_desktop reader_desktop space_desktop space_lab_desktop operations_browser""",
+    "browser": """desk_navigation resource_desktop task_desktop review_desktop reader_desktop space_desktop operations_browser""",
     "dsh": "check_guard check_workspace check_knowledge",
 }
 

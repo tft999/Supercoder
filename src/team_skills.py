@@ -19,6 +19,15 @@ from project_knowledge import _new_id
 router = APIRouter(prefix="/desk/skills")
 
 
+# Revision state is independent of the published and market version pointers.
+TRANSITIONS = {
+    "draft": {"submit": "pending", "discard": "idle"},
+    "pending": {"withdraw": "draft", "reject": "rejected", "publish": "idle"},
+    "rejected": {"submit": "pending", "discard": "idle"},
+    "idle": {"restore": "idle"},
+}
+
+
 def migrate(c):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS desk_skills(
@@ -84,6 +93,7 @@ class Draft(Input):
 
 
 class Action(Input):
+    proposals: dict[str, int] = Field(default_factory=dict)
     action: Literal[
         "scope",
         "discard",
@@ -163,6 +173,10 @@ def event(c, sid, action, user, version=0, note=""):
         "INSERT INTO desk_skill_events VALUES(?,?,?,?,?,?)",
         (sid, action, user, version, note, db._now()),
     )
+
+    import skill_improvements
+
+    skill_improvements.changed(c, sid, action, user, version, note)
 
 
 def prune(c, team):
@@ -376,6 +390,7 @@ def act(sid: str, body: Action, user=User):
         require(role or s["listed"])
         require(s["revision"] == body.revision, "状态已变化，请刷新后重试", 409)
         current, listed, state = s["current"], s["listed"], s["state"]
+        transitions = TRANSITIONS.get(state, {})
         if op == "assign":
             require(
                 role == "lead"
@@ -389,7 +404,7 @@ def act(sid: str, body: Action, user=User):
             return dict(ok=True)
         if op == "discard":
             require(
-                editable(s, role, user) and current and state in ("draft", "rejected"),
+                editable(s, role, user) and current and op in transitions,
                 "只能放弃未送审的修订",
                 409,
             )
@@ -442,26 +457,28 @@ def act(sid: str, body: Action, user=User):
         if op in ("submit", "withdraw"):
             require(editable(s, role, user))
             require(
-                state in ("draft", "rejected")
-                if op == "submit"
-                else state == "pending",
+                op in transitions,
                 "当前状态不支持该操作",
                 409,
             )
-            state = "pending" if op == "submit" else "draft"
+            state = transitions[op]
         else:
             require(role == "lead")
         version = current
         comment = s["comment"]
         if op in ("reject", "publish"):
-            require(state == "pending", "只可审核已提交的版本", 409)
+            require(op in transitions, "只可审核已提交的版本", 409)
+        if op == "publish" and s["resource_kind"] == "skill":
+            import skill_improvements
+
+            skill_improvements.before_publish(c, s, user, body.proposals)
         if op == "reject":
             comment = require(body.note, "请填写退回原因", 422)
-            state = "rejected"
+            state = transitions[op]
         if op in ("publish", "restore"):
             content, description, author = s["draft"], s["description"], s["author"]
             if op == "restore":
-                require(state == "idle", "请先完成当前修订", 409)
+                require(op in transitions, "请先完成当前修订", 409)
                 old = require(
                     c.execute(
                         "SELECT * FROM desk_skill_versions WHERE skill=? AND version=?",
@@ -507,7 +524,7 @@ def act(sid: str, body: Action, user=User):
                 else:
                     assistants.pin(c, sid, version, content, s["team"])
             current = version
-            state = "idle"
+            state = transitions[op]
             c.execute(
                 "UPDATE desk_skills SET draft=NULL,description=NULL,summary='',files='' WHERE id=?",
                 (sid,),
@@ -663,6 +680,18 @@ def directory(c, user, team="", market=False, sid=""):
             info["projects"] = projects
         if team and not market:
             info["maintainer"] = s["maintainer"]
+            if sid and s["resource_kind"] == "skill" and not locked:
+                info["datasets_enabled"] = role in ("lead", "member") and bool(s["current"])
+                info["can_govern"] = role == "lead" or (
+                    role == "member" and s["maintainer"] == user
+                )
+            if sid and info.get("can_govern") and editing:
+                info["proposals"] = rows(
+                    c,
+                    """SELECT id,title,revision,state FROM skill_improvements
+                    WHERE skill=? AND state IN ('verify','ready') ORDER BY rowid""",
+                    sid,
+                )
             if role == "lead":
                 info["review"] = market_flow.latest(c, "skill", s["id"])
                 info["signals"] = rows(
@@ -740,7 +769,21 @@ def directory(c, user, team="", market=False, sid=""):
                 "SELECT * FROM desk_skill_versions WHERE skill=? ORDER BY version DESC",
                 sid,
             )
+            show_feedback = s["resource_kind"] == "skill" and s["current"] and not locked
+            if show_feedback:
+                manage = role == "lead" or (role == "member" and user == s["maintainer"])
+                feedback = {}
+                for number, category, total in c.execute(
+                    """SELECT version, category, count(*) FROM desk_feedback
+                    WHERE team=? AND kind='skill' AND resource=?
+                    AND (category IN ('used','helpful') OR (? AND category IN ('error','missing','suggest')))
+                    GROUP BY version, category""",
+                    (s["team"], sid, manage),
+                ):
+                    feedback.setdefault(number, {})[category] = total
             for v in info["versions"]:
+                if show_feedback:
+                    v["feedback"] = feedback.get(v["version"], {})
                 if (
                     s["resource_kind"] == "agent"
                     and v["version"] == s["enabled"]

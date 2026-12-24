@@ -1,0 +1,42 @@
+.gv-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1.4fr);
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.gv-flow span,
+.gv-flow strong {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  padding: 8px;
+  margin: 5px 0;
+}
+.gv-flow strong {
+  color: #174ba9;
+  background: #eaf1ff;
+}
+.gv-flow b {
+  color: #677890;
+}
+.gv-verdict {
+  border-left: 3px solid #b37a19;
+  padding: 10px 14px;
+  background: white;
+}
+.gv-verdict[data-decision="accept"] {
+  border-color: #157355;
+}
+.gv-verdict[data-decision="reject"] {
+  border-color: #bd443d;
+}
+.gv-verdict span {
+  margin-left: 12px;
+}
+.gv-verdict ul {
+  padding-left: 18px;
+  margin: 6px 0 0;
+}

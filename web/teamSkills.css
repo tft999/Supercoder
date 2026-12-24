@@ -303,6 +303,11 @@
   padding: 14px 0;
   border-top: 1px solid var(--line);
 }
+.sg-version-feedback {
+  display: block;
+  margin-top: 6px;
+  font-weight: 400;
+}
 .sg-distribution,
 .sg-version + h3 {
   margin-top: 18px;

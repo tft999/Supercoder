@@ -1,7 +1,8 @@
 const React = require("react");
 const { useState, useEffect, useRef } = React;
 const name = "supercoder-knowledge";
-const inject = ["slots"];
+const clientVersion = "0.8.1";
+const inject = ["slots", "sessions"];
 async function request(sessionId, action, data = {}) {
   const r = await fetch("/supercoder-knowledge", {
     method: "POST",
@@ -15,6 +16,22 @@ async function request(sessionId, action, data = {}) {
   return result;
 }
 const style = `
+.sc-tools{display:flex;flex-wrap:wrap;align-items:center;gap:3px;max-width:100%;min-width:0}
+.sc-tools .sc-k{gap:4px;min-height:28px}
+.sc-tools .sc-k span{max-width:9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-tools .sc-k[data-rec=true]{color:#108267;background:#30ba9017}
+.sc-dialog.sc-picker[open]{display:flex;flex-direction:column;max-height:min(84vh,740px)}
+.sc-picker fieldset{border:none;padding:0;margin:0;display:flex;flex-direction:column;min-height:0;min-width:0}
+.sc-picker section{margin:0 0 13px}
+.sc-picker button.sc-choice{display:block;text-align:left;white-space:normal;width:100%;padding:10px 12px;color:#20365a;overflow-wrap:anywhere}
+.sc-picker button.sc-choice[aria-pressed=true]{color:#154bb9;background:#eaf1ff}
+.sc-picker button.sc-choice[aria-pressed=true]::before{content:'✓ ';font-weight:700}
+.sc-picker .sc-choice small{margin-top:3px}
+.sc-picker footer a{font-size:13px}
+.sc-picker .sc-content{overscroll-behavior:contain}
+.sc-picker .sc-group{color:#41629a;letter-spacing:.04em}
+.sc-picker :focus-visible{outline:2px solid #2558cf;outline-offset:1px}
+
 .sc-k{color:inherit;display:inline-flex;align-items:center;gap:5px;background:transparent;border:0;padding:4px 7px;cursor:pointer;font:inherit;font-size:12px;border-radius:7px;white-space:nowrap;max-width:100%}
 .sc-k:hover{background:rgba(100,130,160,.14)}.sc-k svg{width:16px;height:16px}.sc-k i{font-style:normal;color:#15836d}
 .sc-dialog{border:1px solid #dbe3ef;border-radius:19px;padding:0;background:#fff;color:#172940;width:min(510px,94vw);max-height:90vh;margin:auto;box-shadow:0 18px 90px #142f5430;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;text-align:left;white-space:normal}
@@ -37,11 +54,14 @@ const style = `
 .sc-alert{padding:10px 22px;color:#964314;background:#fff7ed;overflow-wrap:anywhere}
 .sc-dialog a{color:#2355c3}.sc-mode{display:flex;gap:3px;margin-top:14px;flex-wrap:wrap}
 `;
-function Button({ sid, messageId }) {
+function Button({ sid, messageId, sendAdvice, session }) {
   const [open, O] = useState(""),
     [panel, P] = useState(),
     [note, N] = useState("");
   useEffect(() => {
+    O("");
+    P(undefined);
+    N("");
     if (messageId) {
       let live = true;
       request(sid, "sources", { messageId })
@@ -83,25 +103,17 @@ function Button({ sid, messageId }) {
       window.removeEventListener("focus", load);
     };
   }, [sid, messageId]);
-  const count = panel?.selected?.length;
-  const rec =
-    ((!!panel?.recommended?.length && !panel.project) ||
-      (!!panel?.matches?.length && !panel.ipd)) &&
-    !panel?.temporary;
+
   return (
     <>
-      <style>
-        {
-          ".sc-k{display:inline-flex;gap:4px;align-items:center;color:inherit;font:inherit;font-size:12px;border:none;background:transparent;cursor:pointer;white-space:nowrap;border-radius:6px;padding:4px 7px}.sc-k:hover{background:#879ec826}.sc-k svg{width:16px;height:16px}.sc-k i{font-style:normal;color:#15836d}"
-        }
-      </style>
+      <style>{style}</style>
       {messageId ? (
         <>
           {panel?.sources?.length > 0 && (
             <button type="button" className="sc-k" onClick={() => O("sources")}>
               {panel.sources.some((s) => s.kind === "warning")
                 ? "上下文提示"
-                : "本轮上下文"}{" "}
+                : "本轮依据"}{" "}
               · {panel.sources.length}
             </button>
           )}
@@ -112,67 +124,29 @@ function Button({ sid, messageId }) {
             title="保存或投稿"
             onClick={() => O("menu")}
           >
-            •••
+            沉淀
           </button>
         </>
+      ) : panel ? (
+        <Toolbar key={sid} sid={sid} p={panel} open={O} sendAdvice={sendAdvice} running={session?.running} />
       ) : (
-        <>
-          {panel?.assistants && (
-            <button
-              type="button"
-              className="sc-k"
-              onClick={() => O("assistant")}
-              title="智能体可选，仅作用于本次会话"
-            >
-              {panel.assistants.active?.name || "智能体（可选）"} ▾
-            </button>
-          )}
-          <button
-            type="button"
-            className="sc-k"
-            title={note || panel?.folder || "配置知识上下文"}
-            onClick={() => O("pick")}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path d="M3 4h5v16H3zM11 4v16M15 5l4-1 3 15-4 1z" />
-            </svg>
-            {note
-              ? "项目未连接"
-              : panel
-                ? [
-                    panel.name || panel.folder,
-                    ...(panel.ipd ? [panel.ipd.phase] : []),
-                    (count || 0) + " 库",
-                    (panel.skills?.length ?? "–") + " Skill",
-                  ].join(" · ")
-                : "项目上下文"}
-            {panel?.temporary ? <i>本次</i> : rec ? <i>有推荐</i> : null}
-          </button>
-          {panel?.preferences && (
-            <button
-              type="button"
-              className="sc-k"
-              title="会话检索模式 · 指定文档或 Wiki"
-              onClick={() => O("settings")}
-            >
-              {panel.preferences.pin
-                ? "@ " + panel.preferences.pin.title.slice(0, 12)
-                : { auto: "@ 自动", priority: "@ 优先检索", off: "检索已关" }[
-                    panel.preferences.mode
-                  ]}
-            </button>
-          )}
-        </>
+        <button className="sc-k" title={note} onClick={() => O("pick")}>
+          {note ? "连接 Supercoder" : "加载工作配置…"}
+        </button>
       )}
-      {open === "assistant" && (
-        <AgentPicker sid={sid} panel={panel} close={() => O("")} />
+      {pickerTitles[open] && panel && (
+        <Picker
+          key={[sid, open, panel.scope, panel.project, panel.assistants?.active?.id].join(
+            "/",
+          )}
+          sid={sid}
+          p={panel}
+          view={open}
+          change={O}
+          close={() => O("")}
+        />
       )}
-      {open && open !== "assistant" && (
+      {open && !pickerTitles[open] && (
         <Panel
           key={sid + open}
           sid={sid}
@@ -185,6 +159,7 @@ function Button({ sid, messageId }) {
     </>
   );
 }
+
 function Signal({ h, sid, messageId }) {
   const [text, set] = useState(""),
     [state, show] = useState(""),
@@ -215,7 +190,7 @@ function Signal({ h, sid, messageId }) {
           {h.title}
           <small>
             {h.via} · {h.book} ·{" "}
-            {h.kind === "skill" ? "Skill" : h.kind === "wiki" ? "Wiki" : "原文"}{" "}
+            {h.kind === "wiki" ? "Wiki" : "原文"}{" "}
             v{h.version}
             {h.stale ? " · 来源已更新" : ""}
           </small>
@@ -224,7 +199,7 @@ function Signal({ h, sid, messageId }) {
       </a>
       {h.item &&
         (state === "sent" ? (
-          <small>已提交，可在工作台查看反馈。</small>
+          <small>已记录本轮反馈。</small>
         ) : state === "sending" ? (
           <small>发送中…</small>
         ) : state === "report" ? (
@@ -236,7 +211,7 @@ function Signal({ h, sid, messageId }) {
               value={text}
               onChange={(e) => set(e.target.value)}
             />
-            <small>仅发送账号、资源版本和说明给维护团队。</small>
+            <small>发送账号、资源版本、回复标识和说明给维护团队。</small>
             <button type="button" onClick={() => show("")}>
               取消
             </button>
@@ -253,43 +228,132 @@ function Signal({ h, sid, messageId }) {
             <button type="button" onClick={() => send("helpful")}>
               有帮助
             </button>
-            {h.kind === "skill" && (
-              <button type="button" onClick={() => send("used")}>
-                本次已采用
-              </button>
-            )}
+
             <button type="button" onClick={() => show("report")}>
               报告问题
             </button>
           </div>
         ))}
       {error && <small role="alert">{error}</small>}
+
     </div>
   );
 }
-function AgentPicker({ sid, panel: p, close }) {
-  const modal = useRef(),
-    info = p?.assistants;
-  const [id, pick] = useState(info?.active?.id || ""),
+const pickerTitles = {
+  work: "选择当前工作",
+  assistant: "选择智能体",
+  books: "知识库",
+
+  suggest: "会话推荐",
+};
+
+const advicePrompt = "请调用综合资源推荐子智能体，结合当前空间、项目阶段和最近的任务，从本空间和资源市场推荐最多三项可复用资源。列出来源、用途和查看链接，不自动启用。";
+function Toolbar({ p, open, sid, sendAdvice, running }) {
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
+  const locked = useRef(false);
+  const off = p.preferences.mode === "off";
+  async function recommend() {
+    if (off || running || locked.current) return;
+    locked.current = true;
+    setSending(true);
+    setFailure("");
+    try {
+      await sendAdvice();
+      // Admission can precede the next session snapshot.
+      await new Promise(resolve => setTimeout(resolve, 1200));
+    } catch (error) {
+      setFailure(error.message || "发送失败，请重试");
+    } finally {
+      locked.current = false;
+      setSending(false);
+    }
+  }
+  const agent = p.assistants?.active;
+  const title = [p.spaceName, p.ipd?.name || p.name || p.folder]
+    .filter(Boolean)
+    .join(" / ");
+
+  return (
+    <div className="sc-tools">
+      <button
+        className="sc-k"
+        type="button"
+        aria-label="当前工作"
+        title={title}
+        onClick={() => open("work")}
+      >
+        <span>{p.ipd?.name || p.name || "选择工作"}</span>
+        {p.ipd && <i>{p.ipd.phase}</i>} ▾
+      </button>
+      {p.assistants && (
+        <button
+          className="sc-k"
+          type="button"
+          aria-label="选择智能体"
+          title={agent?.role || "选择会话智能体"}
+          onClick={() => open("assistant")}
+        >
+          <span>{agent?.name || "通用助手"}</span> ▾
+        </button>
+      )}
+      <button
+        type="button"
+        className="sc-k"
+        title={p.preferences.pin?.title || "调整知识范围或指定资料"}
+        onClick={() => open("books")}
+      >
+        知识库 {p.preferences.mode === "off" ? "已关" : p.selected.length}
+        {p.preferences.pin ? " · 已指定" : ""} ▾
+      </button>
+
+      <button
+        type="button"
+        className="sc-k"
+        data-rec="true"
+        disabled={off || running || sending}
+        title={off ? "请在知识库设置中开启检索" : running ? "请等待当前回复完成" : "发送推荐请求，在当前会话中查看结果"}
+        onClick={recommend}
+      >
+        {sending ? "发送中…" : "智能推荐"}
+      </button>
+      {failure && <span role="alert" title={failure}>发送失败，请重试</span>}
+      <button type="button" className="sc-k" aria-label="查看最近推荐" title="查看最近推荐"
+        onClick={() => { window.dispatchEvent(new CustomEvent("sc:change",{detail:sid})); open("suggest"); }}
+      >
+        ▾
+      </button>
+    </div>
+  );
+}
+function Picker({ sid, p, view, change, close }) {
+  const modal = useRef();
+  const [q, search] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
+  const [books, setBooks] = useState(p.selected);
+  const info = p.assistants,
+    active = info?.active;
+
+  const match = (...args) =>
+    args.join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  const toggle = (list, id) =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
   useEffect(() => {
-    const node = modal.current;
-    node.showModal();
-    return () => node.close();
+    const el = modal.current;
+    el.showModal();
+    return () => el.close();
   }, []);
-  const item = info?.agents.find((a) => a.id === id);
-  async function save(persist, followDefault = false, disable = false) {
+  async function act(action, fields) {
+    if (busy) return;
     wait(true);
+    fail("");
     try {
-      await request(sid, "agent_pick", {
+      await request(sid, action, {
         scope: p.scope,
         project: p.project,
-        agent: disable ? "" : id,
-        version: disable ? 0 : item?.version || 0,
-        persist,
-        followDefault,
         confirmed: true,
+        ...fields,
       });
       window.dispatchEvent(new CustomEvent("sc:change", { detail: sid }));
       close();
@@ -298,219 +362,309 @@ function AgentPicker({ sid, panel: p, close }) {
       wait(false);
     }
   }
+  const agent = (a, persist = false, followDefault = false) =>
+    act("agent_pick", {
+      agent: a?.id || "",
+      version: a?.version || 0,
+      persist,
+      followDefault,
+    });
+  const applyBooks = (ids) => act("apply", { mode: "session", ids });
+
+  const groups = new Map();
+  function add(group, key, node) {
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(<React.Fragment key={key}>{node}</React.Fragment>);
+  }
+  if (view === "work") {
+    const dir = p.projects.find((x) => x.id === p.directoryProject);
+    if (!q)
+      add(
+        "默认工作",
+        "dir",
+        <button
+          className="sc-choice"
+          aria-pressed={!p.environmentOverride}
+          onClick={() => act("environment_pick", { target: "" })}
+        >
+          跟随目录 · {dir?.name || "未绑定"}
+          <small>{p.folder}</small>
+        </button>,
+      );
+    for (const e of p.projects) {
+      if (!match(e.name, e.space, e.project)) continue;
+      add(
+        e.space || "个人工作",
+        e.id,
+        <button
+          className="sc-choice"
+          aria-pressed={p.project === e.id && p.environmentOverride}
+          onClick={() => act("environment_pick", { target: e.id })}
+        >
+          {e.project || e.name}
+          <small>
+            {e.project ? e.name + " · " : ""}
+            {e.active ? "网页当前选择" : "仅切换本会话"}
+          </small>
+        </button>,
+      );
+    }
+  }
+  if (view === "assistant" && info) {
+    if (match("通用助手"))
+      add(
+        "通用",
+        "none",
+        <button
+          className="sc-choice"
+          aria-pressed={!active && !p.followingDefault}
+          onClick={() => agent()}
+        >
+          通用助手<small>保留知识范围与个人技能，不加载专属角色。</small>
+        </button>,
+      );
+    if (info.default && !q)
+      add(
+        "通用",
+        "follow",
+        <button
+          className="sc-choice"
+          aria-pressed={!!p.followingDefault}
+          onClick={() => agent(null, false, true)}
+        >
+          跟随工作默认助手
+        </button>,
+      );
+    for (const a of info.agents) {
+      if (!match(a.name, a.role, a.owner, a.description)) continue;
+      add(
+        a.recommended ? a.recommended + "推荐" : a.owner,
+        a.id,
+        <div>
+          <button
+            className="sc-choice"
+            disabled={!a.valid}
+            aria-pressed={active?.id === a.id}
+            onClick={() => agent(a)}
+          >
+            {a.name} · v{a.version}
+            {!a.valid ? " · 依赖不可用" : ""}
+            <small>{a.description || a.role}</small>
+            {a.dependencies?.length > 0 && (
+              <small>
+                {a.dependencies
+                  .map(
+                    (d) =>
+                      (d.name || "无权访问") +
+                      ({
+                        ready: "",
+                        manual: "（需配置）",
+                        scope: "（范围外）",
+                        oversize: "（超限）",
+                      }[d.status] ?? "（不可用）"),
+                  )
+                  .join("、")}
+              </small>
+            )}
+          </button>
+          {active?.id === a.id && (
+            <a
+              href={p.api + "/#skills/" + a.id}
+              target="_blank"
+              rel="noreferrer"
+            >
+              查看当前助手配置 ↗
+            </a>
+          )}
+        </div>,
+      );
+    }
+  }
+  if (view === "books") {
+    for (const b of p.books) {
+      if (!match(b.name, b.owner, b.description)) continue;
+      add(
+        b.personal ? "个人空间" : b.owner,
+        b.id,
+        <label className="sc-book">
+          <input
+            type="checkbox"
+            disabled={!p.enabled}
+            checked={books.includes(b.id)}
+            onChange={() => setBooks(toggle(books, b.id))}
+          />
+          <span>
+            {b.name}
+            <small>
+              {b.docs} 篇文档 · {b.wiki} 个 Wiki 主题
+              {b.cloud ? " · 云端检索" : ""}
+            </small>
+          </span>
+        </label>,
+      );
+    }
+  }
+
   return (
     <dialog
       ref={modal}
+      className="sc-dialog sc-picker"
+      aria-label={pickerTitles[view]}
       onCancel={close}
-      className="sc-dialog"
-      aria-label="会话智能体"
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <style>{style}</style>
       <header>
-        <strong>会话智能体</strong>
-        <button onClick={close}>×</button>
-      </header>
-      {info && (
-        <div className="sc-content">
+        <div>
+          <strong>{pickerTitles[view]}</strong>
           <small>
-            新会话默认不使用智能体。选择后从下一轮起生效，不影响其他会话。
+            {[p.spaceName, p.ipd?.name || p.name || p.folder, p.ipd?.phase]
+              .filter(Boolean)
+              .join(" / ")}
           </small>
-          {info.default && !p.followingDefault && (
-            <button disabled={busy} onClick={() => save(false, true)}>
-              跟随环境默认
-            </button>
+        </div>
+        <button aria-label="关闭" onClick={close}>
+          ×
+        </button>
+      </header>
+      {error && (
+        <div role="alert" className="sc-alert">
+          {error}
+        </div>
+      )}
+      <fieldset disabled={busy}>
+        <div className="sc-content">
+          {view !== "suggest" && (
+            <input
+              type="search"
+              aria-label="筛选"
+              value={q}
+              placeholder={
+                "搜索" +
+                {
+                  work: "空间或项目",
+                  assistant: "智能体和用途",
+                  books: "知识库或空间",
+
+                }[view]
+              }
+              onChange={(e) => search(e.target.value)}
+            />
           )}
-          {p.followingDefault && <small>本会话正在跟随环境默认。</small>}
-          {p.sessionAssistant && (
-            <button disabled={busy} onClick={() => save(false, false, true)}>
-              本会话停用智能体
-            </button>
+          <small>
+            {
+              {
+                work: "选择已关联的项目或个人配置。切换会清除本会话助手、临时选库与指定技能，保留聊天记录。",
+                assistant:
+                  "点击即用于当前会话。切换角色会清除已指定的下一轮技能，知识库范围不变。",
+                books: !p.enabled
+                  ? "当前工作已关闭知识检索。"
+                  : p.preferences.mode === "off"
+                    ? "检索已关闭，请先在检索设置中开启。"
+                    : "只影响本会话。更换范围将清除指定资料，云端库可能发送查询或资料。",
+
+                suggest:
+                  "综合资源推荐助手会结合当前空间和项目阶段，搜索资源市场。只推荐，不自动启用。",
+              }[view]
+            }
+          </small>
+          {[...groups].map(([label, rows]) => (
+            <section key={label}>
+              <div className="sc-group">{label}</div>
+              {rows}
+            </section>
+          ))}
+          {view === "suggest" && <Advice p={p} />}
+          {view !== "suggest" && !groups.size && (
+            <p className="sc-note">
+              {q
+                ? "没有匹配项"
+
+                    : "暂无可用内容"}
+            </p>
           )}
-          {info.unavailable && (
-            <small>原智能体或关联资源不可用，当前会话未加载智能体。</small>
-          )}
-          <select
-            aria-label="智能体（可选）"
-            value={id}
-            onChange={(e) => pick(e.target.value)}
-          >
-            <option value="">不使用智能体</option>
-            {info.agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.recommended ? a.recommended + "推荐 · " : ""}
-                {a.name} v{a.version} · {a.owner}
-                {a.id === info.default ? "（默认）" : ""}
-              </option>
-            ))}
-          </select>
-          {item ? (
-            <div className="sc-note">
-              <b>{item.role}</b>
-              <small>
-                {item.owner} · v{item.version}
-              </small>
-              {item.dependencies.map((d) => (
-                <div className="sc-row" key={d.id}>
-                  <span>
-                    {d.name || "无权访问"}
-                    {d.version ? " v" + d.version : ""}
-                  </span>
-                  <small>
-                    {d.kind} ·{" "}
-                    {
-                      {
-                        ready: "可用",
-                        scope: "未在当前范围",
-                        manual: "需另行配置",
-                        oversize: "超出上限",
-                        unavailable: "不可用",
-                      }[d.status]
-                    }
-                  </small>
-                </div>
-              ))}
-              <small>
-                角色指令会发送给当前模型，关联的 Skill 和 Prompt
-                可按需读取。知识检索范围保持不变，不启动 MCP。
-              </small>
+
+        </div>
+        <footer>
+          {view === "work" && (
+            <>
+              <button onClick={() => change("pick")}>目录绑定与高级设置</button>
               <a
-                href={p.api + "/#skills/" + item.id}
+                href={p.api + "/#environments/" + p.project}
                 target="_blank"
                 rel="noreferrer"
               >
-                查看完整配置 ↗
+                管理工作配置 ↗
               </a>
-            </div>
-          ) : (
-            <small>使用现有知识范围与个人启用的 Skill。</small>
+            </>
           )}
-          {info.recommended
-            .filter(
-              (r) =>
-                !info.agents.some(
-                  (a) => a.id === r.id && a.version === r.version,
-                ),
-            )
-            .map((r) => (
-              <div key={r.phase} className="sc-row">
-                <span>
-                  {r.phase || "空间"}推荐 · {r.name} v{r.version}
-                </span>
-                <a
-                  href={
-                    p.api +
-                    (r.external ? "/#market/resource/" : "/#skills/") +
-                    r.id
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  查看并启用 ↗
-                </a>
-              </div>
-            ))}
-          <a href={p.api + "/#skills"} target="_blank" rel="noreferrer">
-            管理我的能力 ↗
-          </a>
-          {error && <p role="alert">{error}</p>}
-        </div>
-      )}
-      <footer>
-        {p?.project && (id || info?.default) && (
-          <button
-            disabled={busy || (!!id && !item?.valid)}
-            onClick={() => save(true)}
-          >
-            {id ? "设为当前环境默认" : "清除环境默认"}
-          </button>
-        )}
-        <button
-          className="sc-primary"
-          disabled={busy || (!!id && !item?.valid)}
-          onClick={() => save(false)}
-        >
-          {id ? "本次会话使用" : "不使用智能体"}
-        </button>
-      </footer>
+          {view === "assistant" && info && (
+            <>
+              <a href={p.api + "/#skills"} target="_blank" rel="noreferrer">
+                管理我的能力 ↗
+              </a>
+              {p.project && active?.valid && active.id !== info.default && (
+                <button onClick={() => agent(active, true)}>
+                  设为此工作默认
+                </button>
+              )}
+              {info?.default && (
+                <button onClick={() => agent(null, true)}>清除默认</button>
+              )}
+            </>
+          )}
+          {view === "books" && (
+            <>
+              <button onClick={() => change("settings")}>
+                检索模式与指定资料
+              </button>
+              {p.temporary && (
+                <button onClick={() => act("apply", { mode: "reset" })}>
+                  恢复默认
+                </button>
+              )}
+              <button
+                className="sc-primary"
+                disabled={!p.enabled || p.preferences.mode === "off"}
+                onClick={() => applyBooks(books)}
+              >
+                应用到本会话 · {books.length}
+              </button>
+            </>
+          )}
+
+          {view === "suggest" && (
+            <a href={p.api + "/#market"} target="_blank" rel="noreferrer">
+              浏览资源市场 ↗
+            </a>
+          )}
+          {busy && <small role="status">正在应用…</small>}
+        </footer>
+      </fieldset>
     </dialog>
   );
 }
 
-function ResourcePicker({ sid, panel }) {
-  const [q, query] = useState(""),
-    [result, update] = useState(),
-    [busy, wait] = useState(false);
-  async function find() {
-    if (busy) return;
-    wait(true);
-    try {
-      update(
-        await request(
-          sid,
-          q.trim() ? "resource_search" : "resource_recommend",
-          { query: q.trim(), scope: panel.scope },
-        ),
-      );
-    } catch (e) {
-      update({ error: e.message });
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <details className="sc-note">
-      <summary style={{ cursor: "pointer" }}>查找团队资源与推荐</summary>
-      <small>
-        仅查询资源简介。自动推荐使用任务主题，候选简介会提供给当前模型，关闭会话检索可停止推荐。
-      </small>
-      <input
-        type="search"
-        maxLength={200}
-        value={q}
-        placeholder="输入任务主题，如信号边界测试"
-        disabled={busy}
-        onChange={(e) => {
-          query(e.target.value);
-          update(undefined);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.stopPropagation();
-            find();
-          }
-        }}
-      />
-      <button type="button" disabled={busy} onClick={find}>
-        {busy ? "查询中…" : q.trim() ? "搜索资源" : "按工作环境推荐"}
-      </button>
-      {result?.error && <small role="alert">{result.error}</small>}
-      {result?.hits?.length === 0 && (
-        <small>没有匹配项，可换个主题重试。</small>
-      )}
-      {result?.hits?.map((r) => (
-        <div key={r.id} className="sc-book">
-          <span>
-            <b>{r.title}</b>
-            <small>
-              {r.owner} · {r.reasons.join(" · ")}
-            </small>
-          </span>
+function Advice({p}) {
+  const advice = p.advice;
+  if (p.preferences.mode === "off") return <p>本会话已关闭检索，请先在知识库设置中开启。</p>;
+  return <>
+    {advice && <>
+      <div className="sc-group">{advice.delegated ? "子智能体推荐" : "搜索结果"} · {advice.query}</div>
+      {advice.hits.map((r,i) => <div key={i} className="sc-note">
+        <div className="sc-row"><b>{r.title}</b>
           <a href={r.url} target="_blank" rel="noreferrer">
-            {
-              {
-                open: "打开知识库",
-                apply: "申请引用",
-                enabled: "已启用",
-                review: "查看能力",
-              }[r.action]
-            }{" "}
-            ↗
+            {({apply:"申请引用",review:"查看并确认",enabled:"已启用",open:"打开"})[r.action] || "查看"} ↗
           </a>
         </div>
-      ))}
-    </details>
-  );
+        <small>{[r.origin,r.owner,r.version && "v"+r.version].filter(Boolean).join(" · ")}</small>
+        <div>{r.reason || r.description}</div>
+      </div>)}
+      {!advice.hits.length && <p>未找到适合当前任务的资源。</p>}
+      {advice.notice && <small>{advice.notice}</small>}
+    </>}
+    {!advice && <p>点击输入框下方的「智能推荐」，结果会直接发到当前会话。</p>}
+  </>;
 }
 function Panel({ sid, action, messageId, close, change }) {
   const ref = useRef(),
@@ -571,7 +725,7 @@ function Panel({ sid, action, messageId, close, change }) {
       P(info);
       chooseProject(info.project);
       I(info.selected);
-      M(info.temporary ? "session" : "directory");
+      M(info.temporary || info.environmentOverride ? "session" : "directory");
     } catch (e) {
       E(e.message);
     } finally {
@@ -666,9 +820,9 @@ function Panel({ sid, action, messageId, close, change }) {
                 : settings
                   ? "本会话检索"
                   : action === "sources"
-                    ? "本轮上下文"
+                    ? "本轮依据"
                     : pick
-                      ? "项目上下文"
+                      ? "目录绑定与高级设置"
                       : publish
                         ? "沉淀为知识"
                         : "保存工作成果"}
@@ -687,6 +841,19 @@ function Panel({ sid, action, messageId, close, change }) {
           </div>
         )}
         <div className="sc-content">
+          {pick && (
+            <small className="sc-note">
+              插件 v{clientVersion} ·{" "}
+              {p?.api
+                ? "已连接 " +
+                  p.api +
+                  " · " +
+                  (p.harnessApi ? "接口 v" + p.harnessApi : "请更新平台服务")
+                : err
+                  ? "未连接"
+                  : "正在连接…"}
+            </small>
+          )}
           {action === "menu" ? (
             <div className="sc-row">
               <button type="button" onClick={() => change("save")}>
@@ -703,7 +870,7 @@ function Panel({ sid, action, messageId, close, change }) {
           ) : p?.sources ? (
             <>
               <small>
-                展示已加载的 Skill 和检索结果，实际采用情况以回复为准。
+                展示本轮检索结果，实际引用以回复为准。
               </small>
               {p.sources.map((h) => (
                 <Signal
@@ -826,33 +993,15 @@ function Panel({ sid, action, messageId, close, change }) {
             </>
           ) : pick ? (
             <>
-              {p.discovery && p.preferences?.mode !== "off" && (
-                <ResourcePicker sid={sid} panel={p} />
+              {p.harnessApi >= 2 && (
+                <Usage key={p.account} sid={sid} account={p.account} />
               )}
-              <div className="sc-note">
-                <div className="sc-row">
-                  <b>可用 Skill · {p.skills?.length ?? "未连接"}</b>
-                  <a href={p.api + "/#skills"} target="_blank" rel="noreferrer">
-                    管理 Skill ↗
-                  </a>
-                </div>
-                {p.skills?.map((s) => (
-                  <small key={s.owner + s.name}>
-                    {s.name} v{s.version} · {s.owner} ·{" "}
-                    {s.project ? p.name : "所有目录"}
-                    {s.oversize ? " · 超出加载上限" : ""}
-                  </small>
-                ))}
-                <small>
-                  可输入 $名称 或 $名称@团队
-                  指定。启用的名称、描述会提供给当前模型。 按需读取正文与附件。
-                </small>
-              </div>
+
               <div className="sc-note">
                 <div className="sc-row">
                   <b>{p.name || p.folder}</b>
                   <a
-                    href={p.api + "/#projects/" + p.project}
+                    href={p.api + "/#environments/" + p.project}
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -863,9 +1012,11 @@ function Panel({ sid, action, messageId, close, change }) {
                   {p.repository || "本地文件夹"} ·{" "}
                   {p.temporary
                     ? "临时范围"
-                    : p.project
-                      ? "目录配置"
-                      : "尚未关联"}
+                    : p.environmentOverride
+                      ? "会话环境"
+                      : p.project
+                        ? "目录配置"
+                        : "尚未关联"}
                 </small>
                 {p.ipd && (
                   <a
@@ -882,17 +1033,9 @@ function Panel({ sid, action, messageId, close, change }) {
                     {p.ipd.name} · {p.ipd.phase}阶段 · {p.ipd.status} ↗
                   </a>
                 )}
-                {p.ipd && p.stageResources?.length > 0 && (
-                  <small>
-                    阶段推荐 ·{" "}
-                    {p.stageResources
-                      .slice(0, 3)
-                      .map((r) => r.name)
-                      .join("、")}
-                    （共 {p.stageResources.length} 项）
-                  </small>
-                )}
-                {!p.ipd &&
+
+                {!p.environmentOverride &&
+                  !p.ipd &&
                   p.matches?.map((g) => (
                     <div key={g.ipd.project_id || g.team}>
                       <small>
@@ -912,6 +1055,7 @@ function Panel({ sid, action, messageId, close, change }) {
                 <div className="sc-row">
                   <select
                     aria-label="关联已有项目"
+                    disabled={p.environmentOverride}
                     value={target}
                     onChange={(e) => chooseProject(e.target.value)}
                   >
@@ -923,10 +1067,14 @@ function Panel({ sid, action, messageId, close, change }) {
                     ))}
                   </select>
                 </div>
+                {p.environmentOverride && (
+                  <small>
+                    本会话使用独立环境。请在「当前工作」中切换或恢复跟随目录。
+                  </small>
+                )}
                 {target !== p.project && (
                   <small>
-                    仅变更此目录的项目关联，按项目读取 Skill
-                    与知识库，清除本次临时选择。
+                    仅变更此目录的项目关联，按项目读取知识库，清除本次临时选择。
                   </small>
                 )}
                 {p.recommended.length > 0 && (
@@ -983,7 +1131,9 @@ function Panel({ sid, action, messageId, close, change }) {
               {!groups.size && <small>没有匹配的可用知识库</small>}
               <div className="sc-mode">
                 {[
-                  ["directory", "当前工作目录"],
+                  ...(!p.environmentOverride
+                    ? [["directory", "当前工作目录"]]
+                    : []),
                   ["session", "仅本次会话"],
                 ].map(([v, t]) => (
                   <button
@@ -1124,6 +1274,8 @@ function Panel({ sid, action, messageId, close, change }) {
   );
 }
 function apply(ctx) {
+  const loaded = () => request("", "loaded", { clientVersion });
+  loaded().catch(() => setTimeout(() => loaded().catch(() => {}), 2000));
   for (const slot of [
     "conversation.input.left",
     "conversation.chat.assistant-actions",
@@ -1134,7 +1286,15 @@ function apply(ctx) {
           name: slot,
           id: "supercoder-knowledge",
           order: 17,
-          inject: (sid) => ({ sid }),
+          inject: (sid) => ({
+            sid,
+            sendAdvice: async () => {
+              const binding = ctx.sessions.binding(sid);
+              if (!binding) throw Error("当前会话已关闭");
+              const result = await binding.session.prompt([{ type: "text", text: advicePrompt }], "queue");
+              if (!result.ok) throw Error(result.error.message);
+            },
+          }),
         },
         Button,
       ),

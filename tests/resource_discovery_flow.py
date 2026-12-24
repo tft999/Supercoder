@@ -138,7 +138,16 @@ def check(folder):
             "skills/" + sid
         )
         assert local("resource_search", query="编码规范")["hits"][0]["version"] == 1
+        market = local("resource_search", query="市场：代码风格")
+        assert market["scope"] == "market" and sent[-1]["scope"] == "market"
+        assert market["hits"][0]["id"] == sid
+        assert local("resource_recommend", query="市场：编码规范")["hits"][0]["id"] == sid
+        detail = local("resource_detail", id="市场：" + sid)["hits"][0]
+        assert detail["version"] == 1 and detail["url"].endswith("market/resource/" + sid)
+        assert not local("resource_search", query="市场：专享更新")["hits"]
+        assert local("resource_search", query="市场：对接说明")["hits"][0]["action"] == "apply"
         call("dev", action, dict(action="enable", version=1, revision=5))
+        assert not local("resource_recommend", query="市场：编码规范")["hits"]
         assert not local("resource_recommend", query="编码规范")["hits"]
         call(
             "admin",
@@ -146,6 +155,7 @@ def check(folder):
             dict(action="block", revision=5, comment="暂停"),
         )
         assert not local("resource_detail", id=sid)["hits"]
+        assert not local("resource_detail", id="市场：" + sid)["hits"]
     print(
         "PASS discovery scope, draft and version isolation, public listings, approval, DSH links, consent, revocation"
     )

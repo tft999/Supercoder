@@ -6,20 +6,28 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import db, knowledge_api, device_pairing, market_api
+import db
+import knowledge_api
+import device_pairing
+import market_api
 import library_wiki
 import quality
 import desk_admin
 import market_review
 import library_catalog
 import team_skills
+import skill_assessment
+import skill_trials
+import skill_governance
+import quality_center
+import skill_improvements
+import skill_datasets
 import space_ipd
 import space_review
 import assistants
 import resource_discovery
 import resource_catalog
 import environment_resources
-import space_lab
 import library_maintenance
 import work_files
 import threading
@@ -38,7 +46,8 @@ async def lifespan(app):
     finally:
         stop.set()
         worker.join(timeout=3)
-        for thread in maintenance: thread.join(timeout=2)
+        for thread in maintenance:
+            thread.join(timeout=2)
 
 
 app = FastAPI(title="Supercoder", lifespan=lifespan)
@@ -56,13 +65,18 @@ app.include_router(quality.router)
 app.include_router(desk_admin.router)
 app.include_router(market_review.router)
 app.include_router(team_skills.router)
+app.include_router(skill_assessment.router)
+app.include_router(skill_trials.router)
+app.include_router(skill_governance.router)
+app.include_router(quality_center.router)
+app.include_router(skill_improvements.router)
+app.include_router(skill_datasets.router)
 app.include_router(space_ipd.router)
 app.include_router(space_review.router)
 app.include_router(assistants.router)
 app.include_router(resource_discovery.router)
 app.include_router(resource_catalog.router)
 app.include_router(environment_resources.router)
-app.include_router(space_lab.router)
 app.include_router(library_catalog.router)
 app.include_router(library_wiki.router)
 app.include_router(work_files.router)

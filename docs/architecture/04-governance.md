@@ -82,3 +82,15 @@ sequenceDiagram
 ## 验收清单
 
 用 [team_skills_flow](../../tests/team_skills_flow.py)、[library_catalog_flow](../../tests/library_catalog_flow.py)、[assistants_flow](../../tests/assistants_flow.py) 与 [space_review_flow](../../tests/space_review_flow.py) 作为回归入口。迁移前另补组合场景：审核员兼申请人、待审期间更换 Lead、市场换版且依赖固定、授权撤销后仍有会话缓存、viewer 尝试借项目负责人身份编辑。每例同时检查响应、实际持久化状态、审计记录和下一次运行，不能只检查按钮。
+
+## [团队 Skill 版本质量评估](11-skill-assessment.md)
+
+正式发布版本可以绑定独立的文本检查契约。冻结与运行权限归负责人和当前维护人，结果仅供空间成员查阅。质量信号不改变资源状态、审核结论或当前启用版本。
+
+## [第四阶段生命周期与发布建议](13-skill-governance.md)
+
+负责人审核时查看证据、任务退化和待补证原因。建议与写入权限分离，人工审批沿用现有服务。
+
+## [第五阶段共享空间质量中心](14-space-quality-center.md)
+
+任务指派与资源维护权分别管理。处理人可提交结果，负责人复核。完成任务不会覆盖验证器结论。

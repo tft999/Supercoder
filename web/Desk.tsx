@@ -576,6 +576,7 @@ function Desk() {
                 space={space}
                 tab={tab}
                 projectId={tab === "ipd" ? entry : undefined}
+                sectionEntry={desktop ? entry : undefined}
                 refresh={() => refresh((n) => n + 1)}
                 state={state}
                 books={[...teamBooks, ...referenced]}

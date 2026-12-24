@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  turnInput,
   assistantText,
   sources,
   apply,
   prepareStep,
+  recommend,
   handler,
   operate,
 } from "./team-project/knowledge.mjs";
@@ -200,15 +202,40 @@ const phaseMessage = (await step("阶段检查", {session:{}})).messages[1];
 assert.equal(JSON.parse(phaseMessage.content[0].text).ipd.phase, "验证");
 console.log("PASS bound IPD context without enabled skills");
 
-const discovery = await prepareStep({}, {agent:{session:{}},turn:9},
-  {kind:"enter",messages:[{source:{kind:"user"},content:[{type:"text",text:"代码风格"}]}]},
-  async (_,session,data)=>data.action==="skills"&&data.discover?
-    {recommendations:[{title:"编码规范",action:"review"}],loaded:[]}:[]);
-const packet=JSON.parse(discovery.messages[1].content[0].text);
-assert.equal(packet.recommendations[0].action,"review");
-assert.equal(packet.skills.length,0);
-console.log("PASS recommendation surfaced without loading a skill");
+{
+const queries = [];
+const execution = {agent:{session:{header:{}}},signal:new AbortController().signal};
+let activation, disposed=false;
+const service={startActivation: async spec=>{
+  activation=spec;
+  return {result:Promise.resolve({output:[{type:"text",text:JSON.stringify([
+    {index:1,reason:"复用灰度检查表",url:"fake"}, {index:100,reason:"fake"}, {index:1,reason:"duplicate"}
+  ])}]}),dispose(){disposed=true}};
+}};
+const lookup=async (_,session,data)=>{
+  if(data.action==="panel")return {scope:"team",project:"p",spaceName:"商城",ipd:{phase:"验证"}};
+  queries.push(data.query);
+  return {hits:[{id:data.query,title:data.query,url:"real",action:"apply"}]};
+};
+const advice=await recommend({get:()=>service},{},execution,"退款",lookup);
+assert.deepEqual(queries,["退款","市场：退款"]);
+assert.equal(activation.provider,"spawn");
+assert.deepEqual(activation.toolFilter,{allow:[]});
+assert.match(activation.prompt[0].text,/商城.*验证/);
+assert.ok(disposed && advice.delegated);
+assert.equal(advice.hits.length,1);
+assert.equal(advice.hits[0].origin,"资源市场");
+assert.equal(advice.hits[0].url,"real");
+assert.equal(advice.hits[0].action,"apply");
+const partial=await recommend({}, {}, execution,"退款",async (...args)=>{
+  if(args[2].query==="市场：退款")throw Error();
+  return lookup(...args);
+});
+assert.ok(!partial.delegated && partial.hits.length===1);
+assert.match(partial.notice,/资源市场查询失败/);
+console.log("PASS isolated recommendation, dual search, verified links and fallback");
 
+}
 const roleAgent = {session:{}};
 const roleStep = (assistant) => prepareStep({}, {agent:roleAgent,turn:10},
   {kind:"enter",messages:[{source:{kind:"user"},content:[{type:"text",text:"调整缩进"}]}]},
@@ -224,3 +251,12 @@ assert.equal(rolePacket.skills.length,0);
 await roleStep(null);
 assert.deepEqual(JSON.parse(await definitions.assistant_prompt.execute({id:"tpl"},{agent:roleAgent})),{unavailable:true});
 console.log("PASS assistant without skills and prompt invalidation on role change");
+const captureSession = {surface:{nodes:[0,1,2]},events:[
+  {type:"user/message",data:{turn:1,source:{kind:"user"},content:[{type:"text",text:"public"},{type:"image",text:"ignored"}]}},
+  {type:"user/message",data:{turn:1,source:{kind:"plugin"},content:[{type:"text",text:"context"}]}},
+  {type:"assistant/message",data:{turn:1,message:{id:"reply",content:[{type:"text",text:"answer"}]}}}
+]};
+assert.equal(turnInput(captureSession,"reply"),"public");
+captureSession.events[0].data.turn=0;
+assert.equal(turnInput(captureSession,"reply"),"");
+console.log("PASS case preview excludes plugin context and previous turns");

@@ -144,7 +144,7 @@ function Ticket({ r, act, busy }: { r: Row; act: any; busy: boolean }) {
   const target =
     r.kind === "skill"
       ? r.manage
-        ? "#space/" + r.team + "/skills"
+        ? "#space/" + r.team + "/skills/improve-" + r.resource
         : "#skills"
       : "#lib/" +
         r.library +
@@ -159,7 +159,7 @@ function Ticket({ r, act, busy }: { r: Row; act: any; busy: boolean }) {
         <span className={"op-pill " + r.state}>{labels[r.state]}</span>
       </div>
       <small>
-        {r.owner} · {labels[r.category]} · {r.reporter} · {r.updated}
+        {r.owner} · {labels[r.category]}{r.turn_ref && " · DSH 回复 " + r.turn_ref.slice(0,8)} · {r.reporter} · {r.updated}
         {r.current > r.version ? " · 现为 v" + r.current : ""}
       </small>
       <p>{r.note}</p>

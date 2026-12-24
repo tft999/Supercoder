@@ -207,6 +207,17 @@ def check(folder):
         assert not call("dev", "/assistants/runtime", {})["agents"]
         panel = local("panel")
         assert panel["assistants"]["agents"][0]["recommended"] == "开发"
+        assert panel["spaceName"] == "车载信号"
+        assert panel["directoryProject"] == cid
+        assert not panel["environmentOverride"]
+        alt = next(x for x in panel["projects"] if x["id"] != cid)
+        override = dict(scope=panel["scope"], id=alt["id"])
+        switched = local("panel", sessionEnvironment=override)
+        assert switched["project"] == alt["id"] and switched["environmentOverride"]
+        assert switched["directoryProject"] == cid
+        assert not switched["assistants"]["agents"]
+        assert local("panel", sessionEnvironment=dict(override,scope="stale"))["environmentExpired"]
+        assert local("panel")["project"] == cid
         scope = dict(scope=panel["scope"], confirmed=True, project=cid)
         choice = local("agent_pick", **scope, agent=agent, version=1, persist=False)[
             "selection"

@@ -81,3 +81,11 @@ sequenceDiagram
 ## 运行验收
 
 以 [harness_knowledge](../../tests/harness_knowledge.py)、[assistants_flow](../../tests/assistants_flow.py)、[skill_conditions](../../tests/skill_conditions.py) 为回归入口。补测同一账号跨环境覆盖、换号后临时状态清除、解析后撤权、重复事件、乱序反馈、无环境的维护任务和历史版本缺失。对比 Web 预览、DSH 实际选择与 MCP 返回的资源 ID、版本、范围及拒绝原因。模拟运行不足以证明真实模型采纳，需单列人工验收。
+
+## 正式学习与反馈边界
+
+项目任务归纳、Wiki 修订和 Skill 提案沿用现有验证与审核流程。团队版本反馈按确切版本计数，不推断任务成功率，不触发自动修订、发布或升级。停用共享空间实验不改变任务证据的可见范围。
+
+## [第三阶段任务效果对照](12-skill-task-trials.md)
+
+团队 Skill 复用项目验证器调用协议，测试集按资源单独配置。对照无 Skill、上一发布版和本版，待审修订则以当前发布版为基线。缺证不计分，任何通过转失败均标记退化。

@@ -1,0 +1,88 @@
+.imp-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.imp-panel article,
+.imp-panel form,
+.imp-log {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.imp-panel article {
+  border: 1px solid #d9e3e6;
+  border-radius: 12px;
+  padding: 18px;
+  background: white;
+  color: #203748;
+}
+.imp-head,
+.imp-log > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.imp-panel .imp-head strong {
+  font-size: 16px;
+}
+.imp-panel b {
+  background: #dff5ee;
+  color: #046555;
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+.imp-panel small {
+  color: #536879;
+  font-size: 13px;
+  display: block;
+}
+.imp-panel .imp-case {
+  border-left: 3px solid #008778;
+  background: #f0f8f7;
+  padding: 12px 16px;
+  white-space: pre-wrap;
+}
+.imp-panel :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #cedae0;
+  border-radius: 6px;
+  font: inherit;
+  background: white;
+  color: inherit;
+}
+.imp-panel textarea {
+  display: block;
+  min-height: 66px;
+}
+.imp-panel button {
+  justify-self: start;
+  margin-right: 6px;
+}
+.imp-panel summary {
+  cursor: pointer;
+  color: #006d63;
+}
+.imp-log > div {
+  border-top: 1px solid #e3eaed;
+  padding: 10px 0 0;
+  gap: 3px;
+}
+.imp-log > div > :is(div, details) {
+  width: 100%;
+}
+.imp-log pre {
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+}
+.imp-panel [role="alert"] {
+  color: #b43420;
+}

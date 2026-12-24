@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { CapabilityDetail } from "./TeamSkills";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { api, type Row } from "./deskApi";
@@ -18,6 +20,8 @@ type Entry = {
   link?: string;
   request?: Row;
   count?: number;
+  capability?: Row;
+  actionLabel?: string;
 };
 
 export function ReviewCenter({
@@ -33,6 +37,28 @@ export function ReviewCenter({
   save: (path: string, data: Row) => void;
   refresh: () => void;
 }) {
+  const [review, openReview] = useState<{ detail: Row; team: Row }>();
+  const [checking, wait] = useState(false);
+  const [reviewError, reviewFailed] = useState("");
+  async function inspect(entry: Entry) {
+    wait(true);
+    reviewFailed("");
+    try {
+      const item = entry.capability!;
+      const detail = await api(
+        "/skills?team=" + entry.team.id + "&sid=" + item.id,
+      );
+      if (detail.state !== "pending" || detail.revision !== item.revision) {
+        reviewFailed("送审版本已变化，请刷新审核中心后重试。");
+        return;
+      }
+      openReview({ team: entry.team, detail });
+    } catch (e: any) {
+      reviewFailed(e.message);
+    } finally {
+      wait(false);
+    }
+  }
   const key = "reviews/" + state.user + "/" + (tab || "");
   const previous = memory.get(key);
   const [data, set] = useState<Row>(),
@@ -96,7 +122,32 @@ export function ReviewCenter({
         count: team.reviews,
         link: root + "market",
       });
-    if (team.skill_reviews)
+    for (const task of team.quality_work || []) {
+      if (task.action === "review")
+        queue.push({
+          team,
+          kind: "治理复核",
+          title: task.name + " · v" + task.version,
+          note: "核对治理任务的处理结果，不改变发布状态",
+          link: root + "quality/" + task.id,
+          actionLabel: "复核结果",
+        });
+    }
+    if (team.pending_capabilities) {
+      for (const item of team.pending_capabilities)
+        queue.push({
+          team,
+          kind: "能力审核",
+          title: item.name,
+          note:
+            "待审修订 r" +
+            item.revision +
+            (item.resource_kind === "skill"
+              ? " · 查看质量报告与版本变更"
+              : " · 核对版本变更"),
+          capability: item,
+        });
+    } else if (team.skill_reviews)
       queue.push({
         team,
         kind: "能力审核",
@@ -209,6 +260,17 @@ export function ReviewCenter({
           </button>
         </div>
       </header>
+      {reviewError && <p role="alert">{reviewError}</p>}
+      {review &&
+        createPortal(
+          <CapabilityDetail
+            space={review.team}
+            detail={review.detail}
+            close={() => openReview(undefined)}
+            refresh={refresh}
+          />,
+          document.body,
+        )}
       <nav>
         {tabs.map(([id, label]) => (
           <a
@@ -268,7 +330,7 @@ export function ReviewCenter({
                   ? "本空间知识库对外授予的访问权限"
                   : current[0] === "books"
                     ? "查看知识健康、反馈与维护建议"
-                    : "同一空间的同类资源申请合并显示"}
+                    : "治理复核只确认任务结果，发布版本需单独审核。"}
             </small>
             <small>显示 {visible.length} 条</small>
           </div>
@@ -297,13 +359,19 @@ export function ReviewCenter({
                         批准加入
                       </button>
                     </>
+                  ) : r.capability ? (
+                    <button disabled={checking} onClick={() => inspect(r)}>
+                      审核版本
+                      <ArrowUpRight />
+                    </button>
                   ) : r.link ? (
                     <a href={r.link}>
-                      {r.count
-                        ? "处理 " + r.count + " 项"
-                        : current[0] === "grants"
-                          ? "管理授权"
-                          : "查看维护"}
+                      {r.actionLabel ||
+                        (r.count
+                          ? "处理 " + r.count + " 项"
+                          : current[0] === "grants"
+                            ? "管理授权"
+                            : "查看维护")}
                       <ArrowUpRight />
                     </a>
                   ) : null}

@@ -1,6 +1,11 @@
+import { SkillImprovements } from "./SkillImprovements";
+import { SkillDatasets } from "./SkillDatasets";
 import { useSheet } from "./DeskFeedback";
 import { SpaceAssistants, Reference } from "./Assistants";
 import { blank, ConfigEditor, ConfigPreview, types } from "./Capabilities";
+import { useDesktopSpace } from "./SpaceDesktop";
+import { SkillGovernance } from "./SkillGovernance";
+import { SkillAssessment } from "./SkillAssessment";
 import { Feedback } from "./Quality";
 import { useEffect, useState } from "react";
 import {
@@ -20,6 +25,13 @@ import { api, type Row } from "./deskApi";
 import "./teamSkills.css";
 import { Bundle, Changes, readPackage, type Files } from "./SkillFiles";
 
+const feedbackLabels: Row = {
+  used: "确认采用",
+  helpful: "有帮助",
+  error: "错误",
+  missing: "缺口",
+  suggest: "建议",
+};
 const labels: Row = {
   pending: "待审核",
   draft: "草稿",
@@ -79,6 +91,8 @@ type Props = {
   market?: boolean;
   query?: string;
   initialId?: string;
+  pendingOnly?: boolean;
+  focusVersion?: number;
   spaces?: Row[];
   assistants?: boolean;
   refresh: () => void;
@@ -87,11 +101,13 @@ export function CapabilityDetail({
   space,
   market,
   detail: d,
+  focusVersion,
   spaces,
   close,
   refresh,
 }: Props & { detail: Row; close: () => void }) {
   const modal = useSheet();
+  const desktop = useDesktopSpace();
   const kind = d.kind || "skill",
     skill = kind === "skill",
     filename = skill ? "SKILL.md" : kind + ".json",
@@ -108,9 +124,22 @@ export function CapabilityDetail({
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [note, reason] = useState(""),
+    [links, setLinks] = useState<Row[]>(d.proposals || []),
     [tab, choose] = useState(
-      d.draft ? "draft" : d.version ? "live" : "history",
+      desktop && space && d.can_govern && d.version && location.hash.endsWith("/improve-"+d.id) ? "improve" : focusVersion
+        ? "history"
+        : d.draft
+          ? "draft"
+          : d.version
+            ? "live"
+            : "history",
     );
+  useEffect(() => {
+    if (focusVersion && tab === "history")
+      modal.current
+        ?.querySelector(".sg-version[open]")
+        ?.scrollIntoView({ block: "start" });
+  }, [focusVersion, tab, modal]);
   const pinned =
     !skill &&
     d.enabled &&
@@ -160,6 +189,7 @@ export function CapabilityDetail({
       else
         await api("/skills/" + d.id + "/action", {
           action,
+          proposals: action === "publish" ? Object.fromEntries(links.map(p => [p.id,p.revision])) : undefined,
           expected_pins:
             action === "disable" && d.environment_pins?.length
               ? Object.fromEntries(
@@ -298,6 +328,8 @@ export function CapabilityDetail({
               {[
                 [d.version, "live", "团队发布版"],
                 [d.draft, "draft", labels[d.state]],
+                [desktop && space && d.datasets_enabled, "assessment", "评测"],
+                [desktop && space && d.can_govern && d.version, "improve", "改进提案"],
                 [
                   d.versions?.length || d.events?.length,
                   "history",
@@ -318,12 +350,18 @@ export function CapabilityDetail({
                 ) : null,
               )}
             </nav>
+            {tab === "assessment" && desktop && space && <SkillDatasets team={space.id} sid={d.id}/>}
+            {tab === "improve" && <SkillImprovements detail={d} onChange={setLinks} choose={choose} edit={title=>{summarize(title);write(true)}}/>}
             {tab === "draft" && (
               <>
                 <p>
                   {d.draft_author} · {labels[d.state]}　
                   {d.version ? "当前团队使用 v" + d.version : "尚未发布"}
                 </p>
+                {desktop && pending && d.can_govern && (
+                  <SkillGovernance detail={d} draft />
+                )}
+                {links.length > 0 && <button className="outline" onClick={()=>choose("improve")}>关联提案 · 已核验 {links.filter(p=>p.state==="ready").length} / {links.length}</button>}
                 {d.comment && (
                   <p className="sg-warning">退回意见　{d.comment}</p>
                 )}
@@ -393,6 +431,7 @@ export function CapabilityDetail({
                           </button>
                           <button
                             className="solid"
+                            disabled={links.some(p=>p.state!=="ready")}
                             onClick={() => send("publish")}
                           >
                             <ShieldCheck />
@@ -661,14 +700,40 @@ export function CapabilityDetail({
             )}
             {tab === "history" && (
               <>
+                {desktop && space && d.can_govern && !!d.version && <SkillImprovements detail={d} onChange={setLinks} choose={choose} edit={title=>{summarize(title);write(true)}} historyOnly/>}
                 {d.versions?.map((v: Row) => (
-                  <details className="sg-version" key={v.version}>
+                  <details
+                    className="sg-version"
+                    key={v.version}
+                    open={focusVersion === v.version ? true : undefined}
+                  >
                     <summary>
                       v{v.version}　{v.note || "团队发布"}　
                       <small>
                         {v.publisher} · {v.created}
                       </small>
+                      {desktop && v.feedback && (
+                        <small className="sg-version-feedback">
+                          {v.version === d.version ? "当前版本" : "历史版本"} ·{" "}
+                          {Object.keys(v.feedback).length
+                            ? "反馈次数 · " +
+                              Object.keys(feedbackLabels)
+                                .filter((key) => v.feedback[key])
+                                .map(
+                                  (key) =>
+                                    feedbackLabels[key] + " " + v.feedback[key],
+                                )
+                                .join(" · ")
+                            : "暂无可见反馈"}
+                        </small>
+                      )}
                     </summary>
+                    {desktop && space && skill && v.feedback && (
+                      <SkillAssessment sid={d.id} version={v} />
+                    )}
+                    {desktop && d.can_govern && (
+                      <SkillGovernance detail={d} version={v.version} />
+                    )}
                     <Source text={v.content} title={"v" + v.version} />
                     {skill && <Bundle content={v.content} files={v.files} />}
                     {lead && d.state === "idle" && v.version !== d.version && (
@@ -718,6 +783,7 @@ export function TeamSkills({
   market = false,
   query = "",
   initialId,
+  pendingOnly,
   assistants,
   refresh,
 }: Props) {
@@ -726,7 +792,9 @@ export function TeamSkills({
     [detail, open] = useState<Row>(),
     [q, search] = useState(""),
     [kind, filterKind] = useState(""),
-    [tab, filter] = useState(!space && !market ? "enabled" : "all");
+    [tab, filter] = useState(
+      pendingOnly ? "pending" : !space && !market ? "enabled" : "all",
+    );
   const endpoint = "/skills?market=" + market + "&team=" + (space?.id || "");
   useEffect(() => {
     let live = true;
@@ -893,7 +961,7 @@ export function TeamSkills({
           {...{ space, market, refresh }}
           close={() => {
             open(undefined);
-            if (initialId) location.hash = "skills";
+            if (initialId) location.hash = space ? "space/" + space.id + "/skills" : "skills";
           }}
         />
       )}

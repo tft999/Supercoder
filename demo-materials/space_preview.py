@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run
 
 
-def seed(app, cloud=False):
+def seed(app, cloud=False, *, logins=None):
     clients = {}
     for name in ("lead", "dev"):
         password = secrets.token_urlsafe(10)
@@ -25,7 +25,10 @@ def seed(app, cloud=False):
             "/auth/login", json=dict(username=name, password=password)
         ).json()["token"]
         c.headers["Authorization"] = "Bearer " + token
-        print(f"{name}  {password}", flush=True)
+        if logins is not None:
+            logins[name] = password
+        else:
+            print(f"{name}  {password}", flush=True)
 
     password = secrets.token_urlsafe(10)
     run.add_user("market", role="admin", password=password)
@@ -34,7 +37,10 @@ def seed(app, cloud=False):
         "/auth/login", json=dict(username="market", password=password)
     ).json()["token"]
     reviewer.headers["Authorization"] = "Bearer " + token
-    print(f"market  {password}", flush=True)
+    if logins is not None:
+        logins["market"] = password
+    else:
+        print(f"market  {password}", flush=True)
 
     def approve(result):
         reviewer.post(
@@ -211,6 +217,18 @@ def seed(app, cloud=False):
     )
     approve(post("/skills/" + style + "/action", action="list", revision=2))
     post("/assistants/space/" + vehicle, action="reference", resource=style, version=1)
+    word = skill(
+        "offer-docx",
+        "录用函处理 · 用 Word 文档验证字段替换与格式保留",
+        '处理跨格式占位符。\n```json\n{"operations":["join_runs"]}\n```',
+    )
+    post(
+        "/skills/" + word + "/draft",
+        revision=2,
+        submit=True,
+        content='---\nname: offer-docx\ndescription: 录用函处理 · 增加重复字段替换\n---\n处理跨格式占位符和重复字段。\n```json\n{"operations":["join_runs","replace_all"]}\n```',
+    )
+    post("/skills/" + word + "/action", action="publish", revision=3, release="增加重复字段替换")
     review = skill(
         "review-changes",
         "代码审查 · 检查变更风险与测试覆盖",
@@ -434,7 +452,10 @@ def seed(app, cloud=False):
         .json()
     )
     clients["order"].headers["Authorization"] = "Bearer " + login["token"]
-    print(f"order  {password}", flush=True)
+    if logins is not None:
+        logins["order"] = password
+    else:
+        print(f"order  {password}", flush=True)
     orders = post("/spaces", "order", name="订单团队")["id"]
     invite(orders, "dev", "member", "order")
     post(
@@ -445,104 +466,7 @@ def seed(app, cloud=False):
         libraries=[],
     )
 
-
-def seed_lab(app):
-    """Add the fifth-round offline desktop acceptance scenario."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-    import space_lab_flow
-
-    for name in ("reader", "admin"):
-        password = secrets.token_urlsafe(12)
-        run.add_user(
-            name, role="admin" if name == "admin" else "user", password=password
-        )
-        print(f"{name}  {password}", flush=True)
-    client = TestClient(app)
-    auth = {u: run.db.issue_api_token(u)["token"] for u in ("lead", "dev", "reader")}
-
-    def call(u, path, body=None):
-        r = client.request(
-            "GET" if body is None else "POST",
-            "/desk" + path,
-            json=body,
-            headers={"Authorization": "Bearer " + auth[u]},
-        )
-        assert r.is_success, (path, r.status_code, r.text[:150])
-        return r.json()
-
-    team = call("lead", "/spaces", dict(name="智能演化验收组"))["id"]
-    base = "/spaces/" + team
-    for u, role in [("dev", "member"), ("reader", "viewer")]:
-        req = call("lead", base + "/invite", dict(username=u, role=role))
-        call(u, "/requests/" + req["id"], dict(accept=True))
-    url = base + "/evolution"
-    space_lab_flow.releases(call, url)
-    pid, tasks = space_lab_flow.seed()
-    os.environ.update(
-        LLM_PROVIDER="fake",
-        LLM_FAKE_RESPONSE=json.dumps(
-            dict(
-                name="cache-refresh",
-                description="多节点缓存过期后，用于核对失效时间并安全刷新缓存。",
-                prerequisites=["确认缓存键、节点范围和回退方案"],
-                steps=[
-                    dict(
-                        text="逐节点读取缓存版本和失效时间，标记过期节点。",
-                        refs=["E1", "E2"],
-                    ),
-                    dict(
-                        text="仅刷新过期节点并复核时间戳，确认所有节点版本一致。",
-                        refs=["E1", "E2"],
-                    ),
-                ],
-                limits=[],
-                fallback="发现版本冲突时停止刷新，保留现场并回退至上一个一致版本。",
-                checks=[
-                    "准备两个版本一致的节点和一个过期节点，刷新后验证三个节点的版本一致。",
-                    "模拟节点离线，确认流程停止并保留原缓存。",
-                ],
-            )
-        ),
-    )
-    call("lead", url + "/settings", dict(revision=0, atoms=True, quality=True))
-    call("lead", url + "/sources", dict(revision=1, project=pid, enabled=True))
-    call(
-        "lead",
-        url + "/model",
-        dict(revision=2, provider=call("lead", url)["model"]["provider"]["key"]),
-    )
-    grant = call("lead", url)["model"]["grant"]
-    for i, u in enumerate(("lead", "dev")):
-        p = call(u, url + "/tasks/" + tasks[i])
-        call(
-            u,
-            url + "/contribute",
-            dict(
-                revision=3 + i,
-                task=tasks[i],
-                snapshot=p["snapshot"],
-                model_grant=grant,
-                segments=[
-                    dict(
-                        start=1,
-                        end=4,
-                        topic="多节点缓存刷新",
-                        method="核对节点失效时间，刷新过期缓存并复核版本",
-                        condition="多节点缓存",
-                    )
-                ],
-            ),
-        )
-    key = call("lead", url)["groups"][0]["key"]
-    p = call("lead", url + "/draft/preview", dict(key=key))
-    call(
-        "lead",
-        url + "/draft/generate",
-        dict(
-            key=key, revision=p["revision"], previous="", fingerprint=p["fingerprint"]
-        ),
-    )
-    return team
+    return {**clients, "market": reviewer}
 
 
 if __name__ == "__main__":
@@ -550,21 +474,12 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8037)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cloud", action="store_true")
-    mode.add_argument(
-        "--lab",
-        action="store_true",
-        help="Seed local Skill distillation with a fixed model response",
-    )
+    mode.add_argument("--lab", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     os.environ["LLM_PROVIDER"] = "none"
+    if args.lab:
+        print("--lab 已停用，改为启动普通共享空间演示。")
     with TemporaryDirectory() as tmp:
-        if args.lab:
-            os.environ.update(
-                EMBEDDING_PROVIDER="fake",
-                SKILL_EMBEDDING_PROVIDER="fake",
-                EMBEDDING_CACHE_PATH=str(Path(tmp) / "vectors.db"),
-                STAGE_CONSOLIDATION_AUTO="0",
-            )
         app = run.team(Path(tmp))
         import threading
         import library_maintenance
@@ -573,16 +488,6 @@ if __name__ == "__main__":
 
         resource_discovery.warmup()
         seed(app, args.cloud)
-        if args.lab:
-            team = seed_lab(app)
-            print(
-                f"Offline fixture (fixed response) http://127.0.0.1:{args.port}/#space/{team}/evolution",
-                flush=True,
-            )
-            uvicorn.run(
-                app, host="127.0.0.1", port=args.port, lifespan="off", access_log=False
-            )
-            sys.exit(0)
         stop = threading.Event()
         workers = library_maintenance.start(stop)
         try:

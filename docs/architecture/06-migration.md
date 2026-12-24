@@ -89,3 +89,23 @@ ON x.project=e.id AND x.username=e.username WHERE x.project<>'' AND e.id IS NULL
 | 历史演化 | [修订](../../tests/skill_revision.py)、[条件](../../tests/skill_conditions.py) | 由交付回查任务、候选、发布版、验证结果，证据无丢失和重复 |
 
 以上为未来验收计划，未在本轮执行迁移或业务回归。
+
+## 共享空间实验退役
+
+本次保留全部正式资源标识、历史发布版本、反馈与环境绑定。旧实验库独立留存，不参与主库初始化或回填。升级时同步更新服务和静态资源，按[兼容说明](09-skill-evolution-lab.md)处理旧文件。
+
+## [团队 Skill 版本质量评估](11-skill-assessment.md)
+
+新增 skill_contracts 和 skill_assessments 两张表，仅在冻结和运行时写入。旧版 Skill 无需回填。按主库统一备份，升级后核对资源标识、历史发布版本及环境选择。
+
+## [第三阶段任务效果对照](12-skill-task-trials.md)
+
+新增 skill_trials 表，不修改旧发布、反馈及静态内容检查记录，不导入项目任务结果。历史版本按需运行，计划变化时旧证据标为不适用。
+
+## [第四阶段生命周期与发布建议](13-skill-governance.md)
+
+复用已存修订、事件与评测计划，无新增业务表。原先未记录模板摘要的派生版本需要复测，其他旧计划格式保持可用。
+
+## [第五阶段共享空间质量中心](14-space-quality-center.md)
+
+主库新增 skill_quality_tasks 表及未结任务唯一索引，离开空间或降为只读时解除未结任务指派。旧资源不回填治理任务。
