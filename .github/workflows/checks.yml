@@ -26,6 +26,13 @@ jobs:
       - run: npm --prefix web ci
       - run: ruff check --select E9,F63,F7,F82 run.py src tests dsh/workshop mcp_server
       - run: npm --prefix web run build
+      - name: Use the canonical runner temp directory for Windows test repositories
+        shell: pwsh
+        run: |
+          $tempRoot = python -c "from pathlib import Path; import os; print(Path(os.environ['RUNNER_TEMP']).resolve(strict=True))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "TEMP=$tempRoot" >> $env:GITHUB_ENV
+          "TMP=$tempRoot" >> $env:GITHUB_ENV
       - run: python tests/storage.py
       - run: python tests/team.py
       - run: python tests/workshop.py
