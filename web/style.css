@@ -332,3 +332,166 @@ pre {
     margin-top: 18px;
   }
 }
+article:has(.wikiReader) {
+  width: min(1750px, 96%);
+}
+.wikiReader {
+  grid-template-columns: minmax(218px, 23%) minmax(0, 1fr);
+  gap: 12px;
+}
+.wikiReader.reading {
+  grid-template-columns: minmax(192px, 20%) minmax(350px, 1fr) minmax(
+      345px,
+      35%
+    );
+}
+.wikiReader section {
+  padding: 16px;
+  max-height: max(540px, calc(100vh - 180px));
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.wikiCatalog .row {
+  font-size: 13px;
+  padding: 11px 7px;
+  justify-content: space-between;
+}
+.wikiCatalog h2 button {
+  margin-left: auto;
+  padding: 4px;
+}
+.wikiPaper .md {
+  line-height: 1.85;
+}
+.wikiPaper pre,
+.wikiPaper table {
+  display: block;
+  overflow: auto;
+  margin: 14px 0;
+}
+.wikiPaper pre,
+.wikiPaper th {
+  background: #f4f7fc;
+  padding: 10px;
+}
+.wikiPaper td,
+.wikiPaper th {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+}
+.wikiPaper a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wikiMap {
+  position: relative;
+}
+.mapTop,
+.mapTop label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mapTop {
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.mapTop h2 {
+  margin: 0 auto 0 0;
+}
+.mapTop button {
+  padding: 6px;
+}
+.mapTop label {
+  flex: 1;
+  min-width: 100px;
+  color: #677896;
+}
+.mapTop input:not([type="checkbox"]) {
+  width: 100%;
+  padding: 6px;
+  background: #f4f7fc;
+  border: 0;
+}
+.mapHits {
+  position: absolute;
+  z-index: 1;
+  background: white;
+  box-shadow: 0 8px 25px #20325026;
+  left: 12px;
+  right: 12px;
+  font-size: 13px;
+}
+.wikiMap .constellation {
+  width: 100%;
+  height: clamp(330px, calc(100vh - 367px), 820px);
+  background:
+    radial-gradient(#dde5f1 0.8px, transparent 1px) 0 0/18px 18px,
+    #f8faff;
+  border: 1px solid #e6edf7;
+  border-radius: 12px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.reading .constellation {
+  height: clamp(265px, 38vh, 540px);
+}
+.legend {
+  margin: 12px 0;
+  gap: 12px;
+  font-size: 12px;
+  color: #526787;
+}
+.legend label {
+  cursor: pointer;
+  flex: none;
+}
+.wikiMap .row {
+  font-size: 13px;
+}
+.wikiMap em {
+  flex: none;
+}
+.wikiMap small {
+  display: block;
+  min-height: 26px;
+}
+@media (max-width: 1150px) {
+  .wikiReader.reading {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 42%);
+  }
+  .reading .wikiCatalog {
+    grid-column: 1/-1;
+    max-height: 132px;
+  }
+}
+@media (max-width: 850px) {
+  .wikiReader,
+  .wikiReader.reading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wikiReader .wikiCatalog {
+    max-height: 165px;
+  }
+  .wikiReader:not(.reading) .wikiMap,
+  .wikiPaper {
+    grid-row: 1;
+  }
+}
+
+.wikiCatalog small,
+.legend label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.legend input {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.wikiMap small {
+  line-height: 1.4;
+}

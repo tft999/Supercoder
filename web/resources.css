@@ -1,0 +1,140 @@
+.kbmodal {
+  width: min(920px, 96vw);
+  max-height: 94vh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: inherit;
+  box-shadow: 0 24px 90px #16274633;
+  margin: auto;
+}
+.kbmodal::backdrop {
+  background: #0e203856;
+  backdrop-filter: blur(3px);
+}
+.modalhead,
+.modalfoot {
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.modalfoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+.modalbody {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  height: min(540px, 66vh);
+}
+.modaltabs {
+  padding: 20px 12px;
+  background: #f8faff;
+  border-right: 1px solid var(--line);
+}
+.modaltabs button {
+  width: 100%;
+  justify-content: flex-start;
+  margin-bottom: 6px;
+  color: #556781;
+  padding: 11px 15px;
+}
+.modaltabs .active,
+.types .active {
+  color: #2558cf;
+}
+.modalpage {
+  padding: 22px 30px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.modalpage > * {
+  flex: none;
+}
+.modalpage small,
+.types small,
+.toggle small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+.types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.types button {
+  padding: 14px;
+  white-space: normal;
+  text-align: left;
+  justify-content: flex-start;
+  border: 1px solid var(--line);
+}
+.types .active {
+  border: 1px solid #7d9dea;
+  background: #f1f6ff;
+}
+.types button:disabled {
+  cursor: default;
+}
+.modalpage textarea {
+  min-height: 74px;
+}
+.modalpage .prompt {
+  min-height: 140px;
+}
+.toggle {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+  padding: 9px 0;
+}
+.toggle input {
+  width: auto;
+  accent-color: var(--blue);
+  margin-top: 5px;
+}
+.graphwrap {
+  overflow: auto;
+  max-height: 65vh;
+}
+.outputtext {
+  max-height: 420px;
+  overflow: auto;
+}
+.outputimage {
+  max-width: 100%;
+  max-height: 500px;
+}
+@media (max-width: 700px) {
+  .modalbody {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .modaltabs {
+    display: flex;
+    overflow: auto;
+    padding: 4px;
+  }
+  .modaltabs button {
+    padding: 8px;
+    width: auto;
+  }
+  .modalpage {
+    padding: 12px;
+  }
+  .types {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .modalfoot {
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+}

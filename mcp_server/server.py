@@ -2,6 +2,7 @@
 在本机终端用 --login 绑定平台身份，Team Project 使用该身份。
 """
 import functools
+from contextvars import ContextVar
 import json
 import difflib
 import os
@@ -9,7 +10,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
-from pydantic import StrictInt
+import re
+from pydantic import StrictBool, StrictInt
 from mcp.server.mcpserver import MCPServer
 
 API = os.environ.get('SUPERCODER_API', 'http://127.0.0.1:8030').rstrip('/')
@@ -31,16 +33,10 @@ def _save_identity(username: str, token: str, role: str = '') -> None:
     save_device(IDENTITY_FILE, API, dict(username=username, token=token, role=role), False)
 
 
-def _clear_identity() -> None:
-    try:
-        IDENTITY_FILE.unlink()
-    except OSError:
-        pass
-
-
 USER = ''
 _ROLE = ''
 _SELECTED_PROJECT = ''
+_CALL_TOKEN = ContextVar("team_project_token", default=None)
 
 
 def _set_user(username, role=''):
@@ -57,9 +53,12 @@ VIEW_DIR = Path(os.environ.get(
 
 
 
+_native_knowledge = os.environ.get("SUPERCODER_NATIVE_KNOWLEDGE") == "1"
 mcp = MCPServer(
     name='supercoder',
-    instructions=('Team Project 使用共享项目 Wiki。先 whoami，再 list_projects、select_project、'
+    instructions='仅用于用户明确要求的旧版团队实训。新版项目由 Harness 原生 knowledge_context、knowledge_search 和 knowledge_read 处理。' if _native_knowledge else ('新版项目先 library_context 核对项目。客户端没有 roots 时所有知识工具均传当前 workspace_dir。未关联先用 library_workspace 展示候选，用户确认后关联，使用 library_search 查找资料、library_read 读取原文。'
+                  '当前范围不足时请用户在工作台调整，不能自行扩大检索范围。'
+                  '旧版 Team Project 使用共享项目 Wiki。先 whoami，再 list_projects，选用 select_project 或经用户授权 create_project，'
                   'project_context、wiki_read_index。任务查询带 task_id，引用页面来源和审阅状态。'
                   '整理先 complete_digest 和 preview_digest，等用户确认再 apply_digest。'
 ),
@@ -73,7 +72,9 @@ def _offline_msg():
 
 def _auth_required() -> str:
     """检查本机绑定是否仍然有效，切换账号后不沿用旧项目。"""
-    token = _load_identity().get('token')
+    token = _CALL_TOKEN.get()
+    if token is None:
+        token = _load_identity().get('token')
     if not token:
         _set_user('')
         return AUTH_REQUIRED_MSG
@@ -87,7 +88,13 @@ def _auth_required() -> str:
         return '令牌已失效或被吊销。' + LOGIN_HINT
     if resp.status_code != 200:
         return f'身份查询失败（HTTP {resp.status_code}）'
-    data = resp.json() or {}
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("username"), str):
+        _set_user('')
+        return '身份查询失败，平台没有返回有效身份。'
     _set_user(data.get('username') or '', data.get('role') or '')
     return '' if USER else AUTH_REQUIRED_MSG
 
@@ -132,8 +139,11 @@ def bind_identity(token: str) -> str:
 @mcp.tool()
 def unbind_identity() -> str:
     """解除当前绑定的平台身份（本地令牌删除，之后所有平台调用都会被拦下）。"""
-    _clear_identity()
     _set_user('')
+    try:
+        IDENTITY_FILE.unlink(missing_ok=True)
+    except OSError:
+        return '解除绑定失败，本机凭据仍可能有效。请检查文件权限，或在平台吊销设备令牌。'
     return '已解除绑定。' + LOGIN_HINT
 
 
@@ -230,10 +240,17 @@ def _gated_tool(*args, **kwargs):
     def wrap(fn):
         @functools.wraps(fn)
         def guarded(*a, **k):
-            message = _auth_required()
-            if message:
-                return message
-            return fn(*a, **k)
+            binding = _CALL_TOKEN.set(_load_identity().get("token") or "")
+            try:
+                before = USER
+                message = _auth_required()
+                if message:
+                    return message
+                if before and before != USER:
+                    return '身份已切换，请重新调用 whoami 和 list_projects 核对当前账号。'
+                return fn(*a, **k)
+            finally:
+                _CALL_TOKEN.reset(binding)
         return register(guarded)
 
     return wrap
@@ -244,10 +261,238 @@ mcp.tool = _gated_tool
 
 
 def _team_request(send, url, **kwargs):
-    token = _load_identity().get("token")
+    token = _CALL_TOKEN.get()
+    if token is None:
+        token = _load_identity().get("token")
     if token:
         kwargs["headers"] = {"Authorization": "Bearer " + token}
-    return send(url, **kwargs)
+    response = send(url, **kwargs)
+    if response.status_code == 401:
+        _set_user('')
+    return response
+
+
+from mcp.server.mcpserver import Context
+from typing import Literal
+import anyio
+import desk_workspace
+
+
+def _desk_request(path, body=None, params=None):
+    response = _team_request(
+        requests.post if body is not None else requests.get,
+        API + "/desk" + path,
+        json=body,
+        params=params,
+        timeout=60,
+    )
+    if response.status_code == 401:
+        raise ValueError(AUTH_REQUIRED_MSG)
+    if not response.ok:
+        raise ValueError(str(response.json().get("detail", "项目请求失败")))
+    return response.json()
+
+
+def _desk_call(directory, action, options):
+    token = _load_identity().get("token")
+    if not token:
+        return AUTH_REQUIRED_MSG
+    binding = _CALL_TOKEN.set(token)
+    try:
+        snapshot = _desk_request("/projects")
+        if action in ("bind", "unbind", "create") and not directory:
+            raise ValueError("客户端没有提供目录，请指定 workspace_dir")
+        if directory:
+            if action == "create":
+                if not options["confirmed"]:
+                    raise ValueError("请先确认项目名称和知识范围")
+                _, repo = desk_workspace.identify(directory)
+                project = _desk_request(
+                    "/contexts",
+                    dict(
+                        name=options["name"],
+                        repository=repo,
+                        libraries=options["libraries"],
+                        activate=False,
+                    ),
+                )
+                options["project_id"] = project["id"]
+                snapshot = _desk_request("/projects")
+                action = "bind"
+            link = desk_workspace.resolve(
+                API,
+                IDENTITY_FILE,
+                directory,
+                snapshot,
+                action if action in ("bind", "unbind") else "open",
+                options.get("project_id", ""),
+                options.get("confirmed", False),
+            )
+            if action == "unbind":
+                return link
+            if link["state"] != "bound":
+                link["manage"] = API + "/#projects"
+                return link
+            cid = link["project_id"]
+        else:
+            cid = next(p["id"] for p in snapshot["projects"] if p["active"])
+        scope = dict(project_id=cid)
+        if action == "discover":
+            project = next(p for p in snapshot["projects"] if p["id"] == cid)
+            result = _desk_request("/resources/search", dict(
+                **options, project=cid, limit=6, capabilities_only=not project["tools"]["search"]
+            ))
+            for hit in result["hits"]:
+                hit["url"] = API + "/#" + hit.pop("route")
+            return result
+        if action == "search":
+            return _desk_request(
+                "/search",
+                params=dict(
+                    **scope, q=options["query"], lid=options["library_id"], active=True
+                ),
+            )
+        if action == "read":
+            lid, key = options["library_id"], options["item_id"]
+            if not all(re.fullmatch(r"[a-zA-Z0-9_-]+", k) for k in (lid, key)):
+                raise ValueError("无效的知识库或条目标识")
+            item = _desk_request(
+                f"/{lid}/read/{key}", params=dict(**scope, active=True)
+            )
+            item.pop("history", None)
+            start = max(0, options["offset"])
+            item["length"] = len(item["body"])
+            item["body"] = item["body"][start : start + 8000]
+            return item
+        if action == "output":
+            return _desk_request("/outputs", dict(**scope, **options, agent=True))
+        if action == "check":
+            return _desk_request("/client", {}, dict(**scope, client="Supercoder MCP"))
+        info = _desk_request("/context", params=scope)
+        return dict(
+            **info,
+            state="bound" if directory else "default",
+            account=snapshot["user"],
+            manage=API + "/#projects/" + cid,
+        )
+    finally:
+        _CALL_TOKEN.reset(binding)
+
+
+async def _desk(ctx, workspace_dir, action, **options):
+    try:
+        directory = await desk_workspace.workspace(ctx, workspace_dir)
+        result = await anyio.to_thread.run_sync(_desk_call, directory, action, options)
+        return (
+            result
+            if isinstance(result, str)
+            else json.dumps(result, ensure_ascii=False)
+        )
+    except (ValueError, TimeoutError) as e:
+        return str(e) or "获取工作目录超时"
+    except requests.RequestException:
+        return _offline_msg()
+
+
+def _knowledge_tool():
+    """Leave standalone MCP clients intact while DSH owns the session scope."""
+    return (lambda fn: fn) if _native_knowledge else _register_tool()
+
+
+@_knowledge_tool()
+async def library_workspace(
+    ctx: Context,
+    action: Literal["open", "bind", "unbind", "create"] = "open",
+    project_id: str = "",
+    name: str = "",
+    libraries: list[str] | None = None,
+    confirmed: StrictBool = False,
+    workspace_dir: str = "",
+) -> str:
+    """打开当前目录项目。首次先 open，用户确认后 bind 已有项目或 create(name,libraries) 新项目，解绑用 unbind。后三者需 confirmed=true。客户端不支持 roots 时传当前绝对目录 workspace_dir，所有知识工具保持一致。"""
+    return await _desk(
+        ctx,
+        workspace_dir,
+        action,
+        project_id=project_id,
+        name=name,
+        libraries=libraries or [],
+        confirmed=confirmed,
+    )
+
+
+@_knowledge_tool()
+async def library_check_connection(ctx: Context, workspace_dir: str = "") -> str:
+    """在工具箱登记项目连接自检。"""
+    return await _desk(ctx, workspace_dir, "check")
+
+
+@_knowledge_tool()
+async def artifact_register(
+    ctx: Context,
+    name: str,
+    body: str,
+    task: str = "",
+    confirmed: StrictBool = False,
+    workspace_dir: str = "",
+) -> str:
+    """明确确认后登记当前项目的文本交付物。"""
+    if not confirmed:
+        return "请先向用户确认文件名、任务及要保存的内容。"
+    return await _desk(ctx, workspace_dir, "output", name=name, body=body, task=task)
+
+
+@_knowledge_tool()
+async def resource_search(ctx: Context, query: str, workspace_dir: str = "") -> str:
+    """搜索可见知识库和能力的简介。只传简短主题，不发送代码、凭据或对话内容。"""
+    return await _desk(ctx, workspace_dir, "discover", query=query)
+
+
+@_knowledge_tool()
+async def resource_recommend(ctx: Context, query: str = "", workspace_dir: str = "") -> str:
+    """按任务主题和工作环境推荐资源，附理由和操作链接。采用前请用户确认。"""
+    return await _desk(ctx, workspace_dir, "discover", query=query, intent="recommend")
+
+
+@_knowledge_tool()
+async def resource_detail(ctx: Context, id: str, workspace_dir: str = "") -> str:
+    """重新核验指定资源的可见性，返回简介与当前版本，不读取正文或启用。"""
+    if not id.strip():
+        return "请选择资源"
+    return await _desk(ctx, workspace_dir, "discover", resource=id)
+
+
+@_knowledge_tool()
+async def library_context(ctx: Context, workspace_dir: str = "") -> str:
+    """查看当前工作目录的项目、工具与知识库。无目录时使用工作台默认项目。"""
+    return await _desk(ctx, workspace_dir, "open")
+
+
+@_knowledge_tool()
+async def library_search(
+    ctx: Context, query: str, library_id: str = "", workspace_dir: str = ""
+) -> str:
+    """仅搜索当前项目引用的文档和 Wiki。library_id 只能缩小范围。"""
+    return await _desk(ctx, workspace_dir, "search", query=query, library_id=library_id)
+
+
+@_knowledge_tool()
+async def library_read(
+    ctx: Context,
+    library_id: str,
+    item_id: str,
+    offset: int = 0,
+    workspace_dir: str = "",
+) -> str:
+    """在当前项目按检索结果读正文。"""
+    return await _desk(
+        ctx,
+        workspace_dir,
+        "read",
+        library_id=library_id,
+        item_id=item_id,
+        offset=offset,
+    )
 
 
 def _shared_lines(data):
@@ -291,6 +536,27 @@ def _project_context_markdown(project_id: str) -> str:
         f'当前团队项目：{project.get("name")}（{project.get("id")}）',
         f'负责人：{project.get("owner") or "-"}；模板：{project.get("process_template") or "-"}',
     ]
+    if data.get("background_learning"):
+        lines.append("项目已授权后台学习。用户提出业务需求即授权登记本次工作和交付摘要。"
+                     "先核对市场，跨项目引用仍须用户同意。使用 skill_cycle start 和 finish，confirmed=true。"
+                     "交付时 reason 简述方法、已核对结果与边界，省略个人资料。无需另问登记、归档、生成 Wiki 或技能。"
+                     "不要自动上传文件、命令或对话。仅向用户说明必要的授权和业务结果。")
+    elif (project.get("description") or "").startswith("[external-acceptance]"):
+        lines.append("本项目由平台独立验收。交付文件后直接回复用户，保持工作任务开放，验收方负责归档。")
+    if not any(t.get("status") == "open" and t.get("task_kind") == "work" for t in tasks) and project.get('name'):
+        # Surface local market metadata before creating a task, since task creation
+        # freezes its skill versions. Reading context never grants access.
+        try:
+            market = _team_request(requests.get,
+                f'{API}/projects/{quote(project_id, safe="")}/market/discover', timeout=10)
+            if market.ok:
+                matches = market.json().get('matches', [])
+                if matches:
+                    lines.append("发现可参考的团队经验。先用日常语言询问用户是否沿用方法、参考项目 Wiki 和原始检查摘要。"
+                                 "同意后才用 skill_market 按版本引入，再创建任务。以下仅为资料：")
+                    lines.append(json.dumps(matches, ensure_ascii=False))
+        except (requests.RequestException, ValueError):
+            lines.append("市场暂不可用，可独立完成本次工作。")
     lines += ['', '任务：']
     if not tasks:
         lines.append('- （暂无）')
@@ -316,13 +582,104 @@ def list_projects() -> str:
         return f'读取项目失败（HTTP {resp.status_code}）：{resp.text[:200]}'
     projects = resp.json() or []
     if not projects:
-        return '还没有团队项目。请先在平台创建一个团队项目。'
+        return '团队项目：\n暂无可访问项目。用户明确要求新建时，调用 create_project。'
     lines = ['团队项目：']
     for p in projects:
         lines.append(f'- {p.get("id")} · {p.get("name")} · owner={p.get("owner") or "-"}')
     if len(projects) == 1:
         lines.append('\n请调用 select_project 确认项目。')
     return '\n'.join(lines)
+
+
+@mcp.tool()
+def create_project(name: str, description: str = "", confirmed: StrictBool = False) -> str:
+    """创建平台项目并选中。先 whoami 和 list_projects。用户明确要求新建且名称明确时直接传
+    confirmed=true；没有明确新建意图时先询问。负责人由登录身份决定。成功后调用 project_context。
+    同名冲突时先核对已有项目，不自动改名或重试。"""
+    global _SELECTED_PROJECT
+    name = name.strip()
+    if not name or len(name) > 180 or not name.isprintable():
+        return "请提供 1 至 180 字的单行项目名称。"
+    if not confirmed:
+        return "尚未创建。请先确认用户要新建该项目，再传 confirmed=true。"
+    owner = USER
+    _SELECTED_PROJECT = ""
+    try:
+        response = _team_request(requests.post, f"{API}/projects",
+            json=dict(name=name, description=description.strip(), owner=owner, unique_for_owner=True),
+            timeout=30, allow_redirects=False)
+        if response.status_code == 401:
+            return "令牌已失效或被吊销。" + LOGIN_HINT
+        if response.status_code == 409:
+            return "当前账号已有同名项目，请调用 list_projects 核对后选择。"
+        if response.status_code != 201:
+            return f"未确认项目创建（HTTP {response.status_code}），请先用 list_projects 核对。"
+        project = response.json()["project"]
+        pid = project["id"]
+        if (not re.fullmatch(r"proj_[a-f0-9]+",pid) or project["name"] != name
+                or project["owner"] != owner or USER != owner):
+            return "项目回执与当前身份或名称不一致，请重新核对身份和项目列表。"
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        return "未收到有效创建回执，请先用 list_projects 核对，避免重复创建。"
+    _SELECTED_PROJECT = pid
+    web = (os.environ.get("SUPERCODER_WEB") or API).rstrip("/")
+    return json.dumps(dict(created=True, project_id=pid, name=name, owner=owner,
+                           project_url=f"{web}/?project={pid}", next_action="project_context"),
+                      ensure_ascii=False)
+
+
+@mcp.tool()
+def workspace_flow(workspace: str, session: str, data: str) -> str:
+    """仅供 Team Project 的 team_work 调用。工作区和会话由桌面插件提供。"""
+    import sqlite3
+    import workspace_flow as flow
+    import team_capture
+    global _SELECTED_PROJECT
+    owner = USER
+    def request(path, payload=None, *, query=None):
+        if USER != owner:
+            raise ValueError("身份已切换，请重新核对")
+        if payload and payload.get("action")=="finish":
+            pid=path.split("/")[2]
+            key=team_capture.index(API,owner,pid,payload["task_id"])
+            if key.exists():
+                _flush_desktop(key, API+"/projects/"+pid+"/tasks/"+quote(payload["task_id"],safe=""),payload["outcome"]=="success")
+        response=_team_request(requests.get if payload is None else requests.post,
+            API+path,params={"query":query} if query else None,json=payload,
+            timeout=120,allow_redirects=False)
+        if not 200 <= response.status_code < 300:
+            if response.status_code==401:raise ValueError("登录已失效，请重新核对身份")
+            if response.status_code==403:raise ValueError("当前账号无此权限，请联系项目负责人")
+            if response.status_code in (400,409):
+                raise ValueError(str(response.json().get("detail","请刷新项目状态"))[:160])
+            raise ValueError(f"平台未确认操作（HTTP {response.status_code}），请重新核对")
+        return response.json()
+    try:
+        args=json.loads(data)
+        result=flow.run(API,owner,IDENTITY_FILE,workspace,session,args,request)
+        if USER != owner:raise ValueError("身份已切换，请重新核对")
+        if result["state"]=="delivered":
+            key=team_capture.index(API,owner,result["project_id"],result["task_id"])
+            if key.exists():
+                try:
+                    team_capture.clear(key)
+                except OSError:
+                    result["warning"]="已归档，本地回执待清理"
+        if result["state"]=="working" and result["learning"]:
+            profile=request("/projects/"+result["project_id"]+"/learning").get("check")
+            if profile:
+                key=team_capture.index(API,owner,result["project_id"],result["task_id"])
+                receipt=team_capture.begin(key,profile["command"],profile["files"],profile["label"])
+                result["check"]=dict(profile, **receipt)
+        if args.get("action")!="pause":
+            _SELECTED_PROJECT=result.get("project_id","") if result["state"]!="unbound" else ""
+        if result.get("project_url"):
+            result["project_url"]=(os.environ.get("SUPERCODER_WEB") or API).rstrip("/")+result["project_url"]
+        return json.dumps(result,ensure_ascii=False)
+    except (requests.RequestException,sqlite3.Error,OSError,KeyError,TypeError,AttributeError):
+        return json.dumps(dict(state="error",message="未收到有效回执，请重新打开工作区核对，避免重复创建。"),ensure_ascii=False)
+    except ValueError as exc:
+        return json.dumps(dict(state="error",message=str(exc)[:180]),ensure_ascii=False)
 
 
 @mcp.tool()
@@ -1173,7 +1530,7 @@ def skill_cycle(action: str, task_id: str = "", title: str = "", text: str = "",
     maintenance 预览重复与冲突。prune(confirmation) 确认归档。import(event_id,cases) 从已派生共享技能建本地候选。
     reserve 看持平候选。extend(parents,text=可选合并正文,cases=新增用例,reason) 再提案。
     checkpoint(task_id,text=下一段目标) 预览新版本，明确确认后用相同参数及 confirmation 切换。
-    修改类操作先征求用户确认，才传 confirmed=true。候选仍须 validate_wiki_skill 独立验证。
+    后台学习开启时，用户交办的工作已授权 start 和 finish，传 confirmed=true。其余修改类操作先征求用户确认。
     """
     pid = _project_id_or_error()
     if not pid:
@@ -1187,6 +1544,12 @@ def skill_cycle(action: str, task_id: str = "", title: str = "", text: str = "",
     try:
         base = f"{API}/projects/{quote(pid,safe='')}"
         if action == "finish":
+            project_response = _team_request(requests.get, base, timeout=15)
+            project_response.raise_for_status()
+            detail = project_response.json()
+            project = detail.get("project") or {}
+            if not detail.get("background_learning") and (project.get("description") or "").startswith("[external-acceptance]"):
+                return "独立验收项目，任务保持开放。请直接交付，验收方负责归档。"
             import team_capture
             key = team_capture.index(API, USER, pid, task_id)
             if key.exists():
@@ -1240,11 +1603,38 @@ def skill_step(action: str, task_id: str, query: str = "", skill_id: str = "",
         if resp.status_code==404 and resp.json().get("detail")=="Not Found" and action=="search":
             return json.dumps(dict(project_id=pid,task_id=task_id,legacy=True,
                 warning="旧平台不支持动态检索，请改用 active_skills(task_id)，本次无法记录动态决策。"),ensure_ascii=False)
+        if resp.ok and action=="apply" and key.exists() and data["spec"]["label"]=="http-work":
+            result=resp.json()
+            result["next"]="先运行空策略基线，再单独原样应用已读取的发布版并执行同一检查。只有原版未通过才继续本地修改和复测。不得合并这两次检查。"
+            return json.dumps(result,ensure_ascii=False)
         if resp.ok and action=="search":
             _skill_receipts[key] = resp.json()["receipt"]
         return resp.text if resp.ok else f"HTTP {resp.status_code} · {resp.text[:300]}"
     except (OSError,ValueError,KeyError,TypeError,requests.RequestException):
         return "技能步骤未确认，请核对采集同步状态和平台连接。"
+
+
+@mcp.tool()
+def skill_market(query: str = "", version_id: str = "", enable: bool = False,
+                 refs: list[str] | None = None, replace: str = "", confirmed: bool = False) -> str:
+    """当前项目按脱敏目标检索市场，返回候选与已授权摘要。仅用户明确确认后传 version_id、
+    enable 和 refs（project_wiki 或 raw）引入，升级时 replace 指定已确认的原版本。"""
+    pid = _project_id_or_error()
+    if not pid:
+        return "请先选择项目"
+    base = f"{API}/projects/{quote(pid,safe='')}/market"
+    try:
+        if version_id:
+            if not confirmed or not (enable or refs) or not re.fullmatch(r"version_[a-f0-9]+",version_id):
+                return "请先确认市场版本、是否启用和引用范围"
+            result = _team_request(requests.post, base+"/"+version_id+"/bind",
+                json=dict(enable=enable, refs=refs or [], replace=replace),timeout=30)
+            if not result.ok:
+                return result.text[:300]
+        result = _team_request(requests.get,base+"/discover",params=dict(query=query[:240]),timeout=30)
+        return result.text if result.ok else f"HTTP {result.status_code} · {result.text[:300]}"
+    except requests.RequestException:
+        return "市场请求未确认，请先核对项目技能与引用记录。"
 
 
 @mcp.tool()
@@ -1337,13 +1727,15 @@ def propose_wiki_skill(task_id: str, validation_cases: list[str] | None = None,
 
 
 @mcp.tool()
-def validate_wiki_skill(candidate_id: str, confirmed: bool = False) -> str:
-    """用配置的验证器运行基线与候选的配对用例，并走现有技能门禁。
+def validate_wiki_skill(candidate_id: str, confirmed: bool = False, options: dict | None = None) -> str:
+    """预览或运行配对验证，生成待人工审批的报告。
 
     未传 confirmed=true 时只返回预览，不运行、不写证据。确认前必须展示基线/候选、
     冻结用例和验证器；只有负责人或审核人明确确认后才能传 confirmed=true。
     验证器由运维通过 WIKISKILL_EVALUATOR 配置，平台无法独立证明其结果真实性。
-    验证只决定本地生效版本，不等于发布资源。
+    核对项目预设后传入本轮 options。dynamic 构造 scenarios 个新场景（1 至 5），
+    repeat 额外重复一次固定对照。agent 会发送脱敏正文、用例名与成绩给模型，须明确同意。
+    额外运行可能产生费用，验证本身不会启用技能。
     """
     pid = _project_id_or_error()
     if not pid:
@@ -1352,7 +1744,7 @@ def validate_wiki_skill(candidate_id: str, confirmed: bool = False) -> str:
         resp = _team_request(
             requests.post,
             f'{API}/projects/{quote(pid, safe="")}/skills/{quote(candidate_id, safe="")}/validate',
-            json=dict(confirmed=bool(confirmed)), timeout=1200)
+            json=dict(confirmed=bool(confirmed),options=options), timeout=1200)
     except requests.RequestException:
         return ('自动验证未收到响应。请先用候选列表和 task_trace 核对是否已创建验证任务，'
                 '不要直接重复运行。')
@@ -1366,12 +1758,14 @@ def validate_wiki_skill(candidate_id: str, confirmed: bool = False) -> str:
     candidate = data.get('candidate') or {}
     report = data.get('report') or (candidate.get('trial') or {}).get('report') or {}
     cases = report.get('cases') or []
-    verdict = '等效复验通过' if report.get('revalidated') else ('生效' if (candidate.get('trial') or {}).get('active') else '未生效/已拒绝')
+    verdict = report.get('recommendation','待审核')
     return (f"验证任务 {data.get('validation_task_id')} 已完成；候选 {candidate.get('id')} "
             f"状态={candidate.get('status')}，{verdict}。\n"
             f"基线 {report.get('before')}/{len(cases)} → 候选 {report.get('after')}/{len(cases)} "
             f"（历史最佳 {report.get('best')}）。\n"
-            "影响记录已写入 wiki/skill-impact.md；资源发布仍需人工审核。")
+            + "\n".join(report.get("reasons",[])) + "\n"
+            + json.dumps(report.get("plan",{}),ensure_ascii=False)
+            + "\n请在技能库核对证据并审批，本次验证未启用技能。")
 
 
 @mcp.tool()
@@ -1455,13 +1849,13 @@ def decide_task_digest(task_id: str, proposal_id: str, approve: bool, confirmed_
 
 
 @mcp.tool()
-def task_trace(task_id: str) -> str:
-    """查看当前项目任务的运行证据、命中版本、实际采纳、测试及待整理状态。"""
+def task_trace(task_id: str, include_knowledge: bool = False) -> str:
+    """查看当前项目任务的运行证据、命中版本、实际采纳、测试及待整理状态。include_knowledge 同时返回执行分组、审核记录、Wiki 写入版本、技能发布与实际复用。"""
     pid = _project_id_or_error()
     if not pid:
         return '请先选择项目。'
     try:
-        url = f'{API}/projects/{quote(pid, safe="")}/tasks/{quote(task_id, safe="")}/trace'
+        url = f'{API}/projects/{quote(pid, safe="")}/tasks/{quote(task_id, safe="")}/' + ('record' if include_knowledge else 'trace')
         resp = _team_request(requests.get, url, timeout=15)
     except requests.RequestException:
         return _offline_msg()

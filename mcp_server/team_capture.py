@@ -81,6 +81,10 @@ def events(data, rows):
                     patch_digest=digest,phase="final" if checks else "baseline")
         version = row.get("version",spec)
         if version and version["skill_id"] and checks:
+            if row.get("variant")=="original":
+                test["content"]+="\n原样使用已发布的 HTTP 策略"
+            elif row.get("variant")=="adapted":
+                test["content"]+="\n本地策略与发布版不同，结果不能归为原版能力"
             test.update(skill_id=version["skill_id"],skill_digest=version["skill_digest"])
         yield test
         checks += 1

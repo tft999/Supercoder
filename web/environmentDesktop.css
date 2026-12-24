@@ -1,0 +1,138 @@
+@media (min-width: 761px) {
+  .ec-top,
+  .ec-impact,
+  .ec-deps,
+  .ec-picker {
+    overflow-wrap: anywhere;
+    color: #233c5b;
+  }
+  .ec-top {
+    margin: 20px 0;
+  }
+  .ec-top label,
+  .ec-filter,
+  .ec-summary {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .ec-top label {
+    color: #516780;
+    font-size: 14px;
+    max-width: 70%;
+    white-space: nowrap;
+  }
+  .ec-top select {
+    min-width: 0;
+    max-width: 100%;
+    width: 340px;
+  }
+  .ec-top small {
+    display: block;
+    margin-top: 8px;
+    color: #637793;
+  }
+  .ec-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr 2fr auto;
+    padding: 20px 24px;
+    border-radius: 14px;
+    border: 1px solid #dce5f2;
+    background: white;
+    margin: 20px 0;
+    color: #647895;
+    font-size: 13px;
+  }
+  .ec-summary b {
+    display: block;
+    margin-top: 6px;
+    font-size: 15px;
+    color: #223c5d;
+  }
+  .ec-top nav {
+    display: flex;
+    gap: 24px;
+    border-bottom: 1px solid #dde6f2;
+  }
+  .ec-top nav a {
+    color: #546b88;
+    padding: 12px 3px;
+    font-size: 15px;
+    border-bottom: 3px solid transparent;
+  }
+  .ec-top nav a[aria-current] {
+    color: #2258cf;
+    border-bottom-color: #2258cf;
+  }
+  .ec-filter {
+    margin: 14px 0;
+  }
+  .ec-filter input {
+    margin: 0;
+    min-width: 0;
+    flex: 1;
+  }
+  .ec-filter select {
+    max-width: 190px;
+  }
+  .ec-filter button {
+    white-space: nowrap;
+  }
+  .ec-picker > div:last-child {
+    max-height: 300px;
+    overflow: auto;
+  }
+  .ec-picker label {
+    padding: 8px 10px;
+    border-radius: 6px;
+  }
+  .ec-picker label:has(:checked) {
+    background: #eef5ff;
+  }
+  .ec-picker label small {
+    margin-left: auto;
+  }
+  .projectgrid:not(:empty) + .ec-no-match {
+    display: none;
+  }
+  .ec-impact {
+    border: 1px solid #dbe3f0;
+    border-radius: 16px;
+    padding: 26px;
+    width: min(550px, 90vw);
+    max-height: 88vh;
+    box-shadow: 0 15px 70px #112e4c25;
+  }
+  .ec-impact::backdrop {
+    background: #0c233f60;
+    backdrop-filter: blur(3px);
+  }
+  .ec-impact h2 {
+    font-size: 20px;
+    margin: 12px 0 20px;
+  }
+  .ec-impact .inline {
+    justify-content: flex-end;
+    margin-top: 24px;
+  }
+  .ec-impact [role="alert"],
+  .ec-deps small:not([data-status="ready"]) {
+    color: #a14f13;
+  }
+  .ec-diff,
+  .ec-deps {
+    padding: 16px 20px;
+    border-radius: 12px;
+    background: #f0f6ff;
+    margin: 12px 0;
+  }
+  .ec-deps > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 10px;
+  }
+  .ec-deps small {
+    color: #236c5e;
+  }
+}

@@ -13,6 +13,7 @@ import task_trace
 import wiki_maintenance
 import wiki_skill
 import wiki_skill_loop as loop
+import skill_revision
 
 _sessions={}
 _lock=RLock()
@@ -28,14 +29,16 @@ def tasks(pid,tid):
                 summary=task_trace.redact(r[3] or "")[:600],status=r[4]) for r in rows}
 
 
-def raw(pid,key):
+def raw(pid,key,*,describe=False):
     trace=task_trace.get(pid,key)
     data={}
     for item in trace["raw"]:
         row,text=loop._read_raw(pid,item["id"])
         if row["task_id"]!=key or row["content_digest"]!=item["content_digest"]:
             raise pk.Conflict("原始证据已变化")
-        data[item["id"]]=dict(task=key,kind=item["source_type"],text=text[:3500],truncated=len(text)>3500)
+        data[item["id"]]=dict(task=key,kind=item["source_type"],text=skill_revision.evidence_excerpt(text), truncated=len(text)>16000)
+        if describe:
+            data[item["id"]]["summary"]=task_trace.redact(row["summary"] or "")[:300]
     return data
 
 
@@ -113,10 +116,11 @@ def wiki_preview(pid,tid,actor,session,data):
     return td.store_preview(tid,actor,preview)
 
 
-def http_bench():
-    if os.getenv("WIKISKILL_EVALUATOR") in ("dsh.workshop.http_bench:evaluate","http_bench:evaluate"):
+def http_bench(pid):
+    import project_policy
+    if project_policy.evaluator(pid) in ("dsh.workshop.http_bench:evaluate","http_bench:evaluate"):
         import importlib
-        return importlib.import_module(os.environ["WIKISKILL_EVALUATOR"].split(":")[0])
+        return importlib.import_module(project_policy.evaluator(pid).split(":")[0])
 
 
 @pk.atomic_write
@@ -140,7 +144,7 @@ def skill_candidate(pid,tid,actor,session,data):
         evolution._defer(pid,tid,page,actor,reason)
         return dict(decision="defer",reason=reason,next_action="refresh" if page["refresh_skills"] else None)
     cases=session["cases"]
-    bench=http_bench()
+    bench=http_bench(pid)
     if bench:
         try:
             if isinstance(data.get("body"),dict):
@@ -161,7 +165,7 @@ def skill_candidate(pid,tid,actor,session,data):
             # Preserve the digest for revalidation even if defaults or key order changed.
             data["body"]=previous
     refs=[r["id"] for r in task_trace.get(pid,tid)["raw"]]
-    c=loop._create_candidate(pid,actor,data,{k:k for k in read},[],active,cases,refs,tid,(key,page["revision"]))
+    c=loop._create_candidate(pid,actor,data,{k:k for k in read},[],active,cases,refs,tid,(key,page["revision"]),policy=bool(bench))
     return dict(decision="propose",candidate_id=c["id"],title=c["title"],body=c["trial"]["body"],
                 cases=cases,baseline_id=c["trial"]["baseline_id"],next_action="preview_validation")
 
@@ -192,7 +196,7 @@ def step(pid,tid,actor,role,session,action,data):
                 cases=loop._cases(data.get("cases"))
                 if set(cases)&{e.get("check") for e in task_trace.get(pid,tid)["events"]}:
                     raise pk.Conflict("工作检查不得用于独立验证")
-                if http_bench() and tuple(cases) not in (http_bench().VALIDATION, http_bench().GROWTH_VALIDATION):
+                if http_bench(pid) and tuple(cases) not in (http_bench(pid).VALIDATION, http_bench(pid).GROWTH_VALIDATION):
                     raise pk.KnowledgeError("需要完整的 HTTP 独立验证集")
             _sessions[key]=dict(expires=now+300,cases=cases,selection=dict(tasks=[],pages={}),
                                 reads=[],lock=RLock(),count=0,done=False)
@@ -243,8 +247,8 @@ def _read(pid,tid,role,run,action,target,query):
             result["required_page"]=proposal["page_id"]
             result["approved_pages"]=[dict(id=p["page_id"],revision=p["revision"])
                                       for p in proposal["pages"] or [proposal]]
-            if http_bench():
-                result["HTTP"]=http_bench().POLICY_HELP.replace("只提交当前角色的配置补丁，原有角色自动保留。","提交完整角色策略。")
+            if http_bench(pid):
+                result["HTTP"]=http_bench(pid).POLICY_HELP.replace("只提交当前角色的配置补丁，原有角色自动保留。","提交完整角色策略。")
         return result
     if action=="search_wiki":
         return _rank(pages,query)
@@ -252,10 +256,11 @@ def _read(pid,tid,role,run,action,target,query):
         if target not in pages:
             raise pk.NotFound("不可用的团队页")
         p=pages[target]
-        edges={kind:[k for k in ids if k in pages] for kind,ids in p["edges"].items()}
+        graph=pk.wiki_navigation(pages)
+        edges=graph[target]
         if action=="follow":
-            return dict(outgoing=edges,incoming=[dict(id=k,kind=kind) for k,v in pages.items()
-                for kind,ids in v["edges"].items() if target in ids][:40])
+            return dict(outgoing=edges,incoming=[dict(id=k,kind=kind) for k,v in graph.items()
+                for kind,ids in v.items() if target in ids][:40])
         selection["pages"][target]=p["revision"]
         return dict(id=target,title=p["title"],revision=p["revision"],edges=edges,body=task_trace.redact(p["body"]))
     if action=="impact":
@@ -267,7 +272,7 @@ def _read(pid,tid,role,run,action,target,query):
             target=target or tid
             if target not in history:
                 raise pk.Forbidden("仅限本项目的已冻结历史工作任务")
-            result=raw(pid,target)
+            result=raw(pid,target,describe=True)
             if target not in selection["tasks"]:
                 selection["tasks"].append(target)
             return dict(task_id=target,task=history[target],evidence=result)

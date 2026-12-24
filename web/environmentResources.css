@@ -1,0 +1,39 @@
+.panel.env-resources {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.env-resources .line,
+.env-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.env-resources p,
+.env-resources small {
+  color: #556881;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.env-resources small {
+  display: block;
+}
+.env-resources small[role="alert"] {
+  color: #a2491c;
+}
+.env-choice {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.env-choice button {
+  font-size: 13px;
+}
+.env-resources input {
+  width: 100%;
+  margin: 4px 0 12px;
+}
+.env-resources h2 {
+  margin: 0;
+}

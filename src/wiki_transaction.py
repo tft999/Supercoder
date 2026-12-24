@@ -71,6 +71,14 @@ def journal_path():
     return Path(db.DB_PATH).with_suffix(".wiki-undo.json")
 
 
+def recover_if_pending(conn):
+    """A second check under the writer lock avoids racing an active batch."""
+    if journal_path().exists():
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            recover(conn)
+
+
 def recover(conn):
     journal = journal_path()
     if not journal.exists():
@@ -97,11 +105,14 @@ def recover(conn):
     if record.get("git_started"):
         staged = _git("diff", "--cached", "--no-renames", "--name-only", "-z", "--", *paths)
         if staged:
-            _git("restore", "--staged", "--", *staged.decode().rstrip("\0").split("\0"))
+            # Path-limited reset also works before the repository's first commit.
+            _git("reset", "-q", "--", *staged.decode().rstrip("\0").split("\0"))
     # If Git succeeded but SQLite didn't, preserve history with a compensating commit.
-    if _git("diff","HEAD","--name-only","--",*paths):
-        _git("add","-A","--",*paths)
-        _git("commit","-m","knowledge: restore interrupted "+record["token"],"--",*paths)
+    changed = _git("diff", "--no-renames", "--name-only", "-z", "--", *paths)
+    if changed:
+        tracked = changed.decode().rstrip("\0").split("\0")
+        _git("add", "-A", "--", *tracked)
+        _git("commit", "-m", "knowledge: restore interrupted "+record["token"], "--", *tracked)
     journal.unlink()
 
 

@@ -7,6 +7,7 @@ import sharing
 import reuse_feedback
 import evidence_upload
 import task_trace
+import task_record
 import task_digest
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,7 @@ router.include_router(reuse_feedback.router)
 class NewProject(BaseModel):
     name: str
     owner: str
+    unique_for_owner: bool = False
     description: str = ""
     project_type: str = "ai_capability"
     process_template: str = "team_v1"
@@ -306,8 +308,18 @@ class SkillProposeInput(BaseModel):
     validation_cases: list[str] = Field(default_factory=list, max_length=100)
 
 
+class ReviewOptions(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    dynamic: bool = False
+    scenarios: int = Field(default=3, ge=1, le=5)
+    repeat: bool = False
+    agent: bool = False
+
+
 class SkillValidateInput(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
     confirmed: bool = False
+    options: ReviewOptions | None = None
 
 
 class SchemaUpdate(BaseModel):
@@ -337,7 +349,8 @@ def _call(fn, *args, **kwargs):
 def create_project(body: NewProject, request: Request):
     user = request.state.username
     return _call(pk.create_project, body.name, user or body.owner, body.description,
-                 body.project_type, body.process_template, protected=bool(user))
+                 body.project_type, body.process_template, protected=bool(user),
+                 unique_for_owner=body.unique_for_owner)
 
 
 @router.get('/projects')
@@ -377,14 +390,19 @@ def get_schema_versions(project_id: str, doc_type: str):
 
 
 @router.post('/projects/{project_id}/tasks', status_code=201)
-def create_task(project_id: str, body: NewTask):
+def create_task(project_id: str, body: NewTask, request: Request):
+    if request.state.member=="member":
+        body.owner=request.state.username
     return _call(pk.create_task, project_id, body.title, body.description,
                  body.owner, body.agent_session_id, knowledge_mode=body.knowledge_mode)
 
 
 @router.get('/projects/{project_id}/tasks')
-def list_tasks(project_id: str):
-    return _call(pk.list_tasks, project_id)
+def list_tasks(project_id: str, request: Request):
+    tasks=_call(pk.list_tasks, project_id)
+    if request.state.member=="member":
+        return [t for t in tasks if t["owner"]==request.state.username]
+    return tasks
 
 
 class TraceEvent(BaseModel):
@@ -407,9 +425,30 @@ def append_event(project_id: str, task_id: str, body: TraceEvent, request: Reque
     return _call(task_trace.append, project_id, task_id, request.state.username, **body.model_dump())
 
 
+@router.get('/projects/{project_id}/tasks/{task_id}/record')
+def get_task_record(project_id: str, task_id: str, request: Request):
+    sharing.require(request, "owner", "member", "reviewer")
+    return _call(task_record.get, project_id, task_id)
+
+
 @router.get('/projects/{project_id}/tasks/{task_id}/trace')
 def get_task_trace(project_id: str, task_id: str):
     return _call(task_trace.get, project_id, task_id)
+
+
+@router.get('/projects/{project_id}/tasks/{task_id}/events/{raw_id}')
+def task_evidence(project_id: str, task_id: str, raw_id: str, request: Request):
+    from contextlib import closing
+    import wiki_evolution
+    sharing.require(request, "owner", "reviewer")
+    with closing(pk._connect()) as con:
+        row = con.execute("""SELECT r.* FROM task_events e JOIN raw_sources r
+            ON e.raw_id=r.id AND e.task_id=r.task_id
+            WHERE r.project_id=? AND r.task_id=? AND r.id=?""",
+            (project_id, task_id, raw_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "任务证据不存在")
+    return _call(wiki_evolution.read_source, row)
 
 
 class TaskPreview(BaseModel):
@@ -421,6 +460,7 @@ class TaskPreview(BaseModel):
 class TaskDecision(BaseModel):
     approve: bool
     confirmed_by: str
+    reason: str = Field(default="", max_length=1500)
 
 
 @router.post('/projects/{project_id}/tasks/{task_id}/digest/preview')
@@ -443,7 +483,7 @@ def decide_task_digest(project_id: str, task_id: str, proposal_id: str, body: Ta
     user = sharing.require(request, "owner", "reviewer")
     if user != body.confirmed_by:
         raise HTTPException(403, "请用当前身份确认")
-    return _call(task_digest.decide, project_id, task_id, proposal_id, user, body.approve)
+    return _call(task_digest.decide, project_id, task_id, proposal_id, user, body.approve, body.reason)
 
 
 @router.post('/tasks/{task_id}/complete')
@@ -509,7 +549,9 @@ def add_raw(project_id: str, body: RawInput):
 
 
 @router.get('/projects/{project_id}/raw')
-def list_raw(project_id: str):
+def list_raw(project_id: str, request: Request):
+    if request.state.member=="member":
+        raise HTTPException(403,"项目原始证据仅供负责人和审核人查阅")
     return _call(pk.list_raw_sources, project_id)
 
 
@@ -613,7 +655,9 @@ def set_expertise(username: str, body: ExpertiseInput, request: Request):
 
 
 @router.get('/projects/{project_id}/activity')
-def activity(project_id: str, limit: int = 50, actor: str = "", action: str = ""):
+def activity(project_id: str, request: Request, limit: int = 50, actor: str = "", action: str = ""):
+    if request.state.member=="member":
+        actor=request.state.username
     return _call(pk.list_activity, project_id, limit=limit, actor=actor, action=action)
 
 
@@ -910,7 +954,18 @@ def validate_skill(project_id: str, candidate_id: str, body: SkillValidateInput,
         return {"needs_confirmation": True,
                 "preview": _call(wiki_skill_loop.preview_validation, project_id, candidate_id)}
     user = sharing.require(request, "owner", "reviewer")
-    return _call(wiki_skill_loop.validate, project_id, candidate_id, actor=user)
+    import skill_review
+    if not body.options and skill_review.settings(project_id) != skill_review.DEFAULT:
+        raise HTTPException(409,"请核对并明确提交本轮评估程序后再执行")
+    return _call(wiki_skill_loop.validate, project_id, candidate_id, actor=user,
+                 options=body.options.model_dump() if body.options else None)
+
+
+@router.put('/projects/{project_id}/skill-review-settings')
+def review_settings(project_id: str, body: ReviewOptions, request: Request):
+    import skill_review
+    sharing.require(request, "owner", "reviewer")
+    return _call(skill_review.save, project_id, body.model_dump())
 
 
 class SkillStep(BaseModel):
@@ -930,7 +985,14 @@ def skill_step(project_id: str, body: SkillStep, request: Request):
                  body.action,body.query,body.skill_id,body.reason,body.receipt)
 
 
+class UsedReference(BaseModel):
+    version_id: str = Field(pattern=r"^version_[0-9a-f]+$")
+    kind: Literal["raw","project_wiki"]
+
+
 class CycleInput(BaseModel):
+    agent_session_id: str = Field(default="",pattern=r"^(?:dsh:[0-9a-f]{24}:[0-9a-f]{24})?$")
+    used_references: list[UsedReference] = Field(default_factory=list, max_length=50)
     action: Literal["start","finish","inspect","discover","maintenance","prune","import",
                     "reserve","extend","checkpoint","draft"]
     task_id: str = ""
@@ -992,6 +1054,56 @@ def improvements(project_id: str, request: Request):
     return _call(evolution.queue, project_id)
 
 
+class LearningConsent(BaseModel):
+    profile: str = "default"
+    suite: str = ""
+    check_files: list[str] = Field(default_factory=list,max_length=30)
+    capture_tests: bool = Field(False,strict=True)
+    auto_wiki: bool = Field(False,strict=True)
+    auto_submit: bool = Field(False,strict=True)
+    method_title: str = Field("",max_length=100)
+    auto_upgrade: bool = Field(False,strict=True)
+    skill_learning: bool = Field(False,strict=True)
+    enabled: bool = Field(strict=True)
+    cases: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.get("/projects/{project_id}/learning")
+def learning_status(project_id: str, request: Request):
+    import learning
+    sharing.require(request,"owner","reviewer","member")
+    info=_call(learning.status,project_id)
+    if request.state.member=="member":
+        return dict(enabled=info["enabled"],check=info["check"])
+    return info
+
+
+@router.post("/projects/{project_id}/learning")
+def learning_config(project_id: str, body: LearningConsent, request: Request):
+    import learning
+    actor = sharing.require(request,"owner")
+    return _call(learning.configure,project_id,actor,body.enabled,body.cases,**body.model_dump(exclude={"enabled","cases"}))
+
+
+@router.post("/projects/{project_id}/learning/{task_id}/retry")
+def learning_retry(project_id: str, task_id: str, request: Request):
+    import learning
+    sharing.require(request,"owner")
+    return _call(learning.retry,project_id,task_id)
+
+
+class WorkspaceActivity(BaseModel):
+    session: str = Field(pattern=r"^dsh:[0-9a-f]{24}:[0-9a-f]{24}$")
+    state: Literal["working","paused"]
+
+
+@router.post("/projects/{project_id}/tasks/{task_id}/activity")
+def workspace_activity(project_id: str, task_id: str, body: WorkspaceActivity, request: Request):
+    import learning
+    actor = sharing.require(request,"owner","reviewer","member")
+    return _call(learning.activity,project_id,task_id,actor,body.session,body.state)
+
+
 @router.post("/projects/{project_id}/skill-cycle")
 def skill_cycle_api(project_id: str, body: CycleInput, request: Request):
     import skill_cycle as cycle
@@ -999,10 +1111,22 @@ def skill_cycle_api(project_id: str, body: CycleInput, request: Request):
     actor=sharing.require(request,"owner","reviewer","member")
     role=request.state.member
     if action=="start":
-        return _call(pk.create_task,pid,body.title,body.text,actor,knowledge_mode=body.mode)
+        import skill_market
+        _call(skill_market.follow_method,pid)
+        task = _call(pk.create_task,pid,body.title,body.text,actor,body.agent_session_id,knowledge_mode=body.mode)
+        import learning
+        if learning.enrolled(pid,task["id"]):
+            task["background_learning"] = True
+        return task
     if action=="finish":
         _call(cycle.task_for,pid,tid,actor,role)
-        result=_call(pk.complete_task,tid,body.outcome,body.reason)
+        import learning
+        def capture_delivery():
+            if body.agent_session_id:
+                learning.check_session(tid,body.agent_session_id)
+            learning.capture(pid,tid,actor,body.reason,body.text,body.used_references)
+        result=_call(pk.complete_task,tid,body.outcome,body.reason,before_finish=capture_delivery)
+        result["background_learning"]=learning.enrolled(pid,tid)
         result["execution"]=_call(cycle.diagnose,pid,tid)
         if role in ("owner","reviewer"):
             import evolution

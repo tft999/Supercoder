@@ -3,6 +3,12 @@ import {apply} from './team-project/guard.mjs'
 const hooks = {}
 apply({on:(key, handler)=>{hooks[key]=handler}})
 const agent = {}
+for (const tool of ["library_context","library_workspace","library_read","library_search","artifact_register"]) {
+  const args={workspace_dir:"untrusted"}
+  const event={agent:{session:{header:{cwd:process.cwd()}}},name:"mcp__teamproject__"+tool,arguments:args}
+  assert.equal((await hooks['tools/pre-execute'](event,async()=>({kind:"allow"}))).kind,"allow")
+  assert.equal(args.workspace_dir,(await import("node:fs")).realpathSync(process.cwd()))
+}
 for (const [name,args] of [
   ['mcp__teamproject__propose_wiki_skill',{task_id:'task_1'}],
   ['mcp__teamproject__advance_improvement',{task_id:'task_1',step:'skill',consent:true,cases:['c']}],
@@ -67,8 +73,35 @@ result('active_skills','当前项目生效技能 1 条',{task_id:'task_3'})
 await expectOpen(false)
 decide('task_3')
 await expectOpen(true)
+async function finishArgs(task_id) {
+  const args={action:'finish',task_id}
+  await hooks['tools/pre-execute']({agent,name:'mcp__teamproject__skill_cycle',arguments:args},async()=>({kind:'allow'}))
+  return args
+}
+assert.equal((await finishArgs('task_3')).text,undefined)
+result('skill_cycle','{"id":"task_4","knowledge_mode":"auto","background_learning":true}',{action:'start'})
+decide('task_4')
+hooks['tools/result']({agent,name:'pwsh',arguments:{command:'private'}},{isError:false,value:{exitCode:0}})
+assert.equal((await finishArgs('task_4')).text,'tool-counts:{"shell":1}')
+assert.equal((await finishArgs('task_3')).text,undefined)
 result('select_project','项目不存在',{project_id:'proj_bad'})
 await expectOpen(false)
 result('whoami','令牌已失效')
+await expectOpen(false)
+const create={name:'春招',confirmed:true}
+const invokeCreate=()=>hooks['tools/pre-execute']({agent,name:'mcp__teamproject__create_project',arguments:create},async()=>({kind:'allow'}))
+assert.equal((await invokeCreate()).kind,'deny')
+result('whoami','已绑定：demo（user）')
+result('list_projects','团队项目：\n暂无可访问项目。')
+assert.equal((await invokeCreate()).kind,'allow')
+result('create_project','当前账号已有同名项目',create)
+result('project_context',context)
+await expectOpen(false)
+result('create_project',JSON.stringify({created:true,name:'春招',project_id:'proj_1'}),create)
+await expectOpen(false)
+result('project_context',context)
+decide('task_1')
+await expectOpen(true)
+result('create_project','身份已切换，请重新核对',create)
 await expectOpen(false)
 console.log('PASS Team Project workflow guard')

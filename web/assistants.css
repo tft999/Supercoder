@@ -1,0 +1,72 @@
+.as-tools {
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.as-tools .as-row {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.as-row > details {
+  background: #fff;
+  border: 1px solid #dce5f0;
+  border-radius: 12px;
+  padding: 13px 16px;
+  flex: 1;
+  min-width: min(210px, 100%);
+}
+.as-row > details[open] {
+  flex-basis: 100%;
+}
+.as-tools summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #244d89;
+  font-size: 14px;
+}
+.as-tools > details {
+  margin-top: 12px;
+}
+.as-tools > details summary {
+  font-size: 12px;
+  color: #64758a;
+}
+.as-tools select,
+.as-tools textarea {
+  max-width: 100%;
+  width: auto;
+  border: 1px solid #ccd8e7;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #fff;
+  color: #264568;
+  margin: 8px;
+}
+.as-tools textarea {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  min-height: 90px;
+}
+.as-tools .line,
+.as-tools form {
+  margin-top: 12px;
+}
+.as-tools small {
+  display: block;
+  color: #5d718a;
+  line-height: 1.6;
+}
+.as-tools pre {
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.as-tools .rm-card details {
+  margin-bottom: 16px;
+}
+.as-tools .rm-card .rm-foot {
+  margin-top: auto;
+}

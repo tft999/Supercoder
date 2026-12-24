@@ -209,6 +209,9 @@ class Session:
         report=pk.get_candidate(cid)["trial"]["report"]
         if not report:
             report=wiki_skill_loop.validate(pid,cid,"demo",evaluator=bench.evaluate)["report"]
+        if pk.get_candidate(cid)["status"] == "reviewing":
+            pk.review_candidate(cid,"accept" if report["eligible"] else "reject","demo",
+                                "HTTP 实训按已确认的固定用例判定",report["task_id"])
         c.pop("candidate")
         c.pop("preview")
         if report["improved"] or report.get("revalidated"):

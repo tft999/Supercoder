@@ -168,9 +168,32 @@ def phase(base, stage):
         return cid
 
     def validate(cid, expected):
+        from unittest.mock import patch
+        import llm
+        import skill_review
+        fake = llm.FakeLLM('{"ref":"dynamic-1","suggestion":"复核重定向策略"}')
         path = f"/skills/{cid}/validate"
-        assert call(path, dict(confirmed=False))["preview"]["configured"]
-        result = call(path, dict(confirmed=True))
+        preview = call(path, dict(confirmed=False))["preview"]
+        assert preview["configured"]
+        options = preview["options"]
+        if stage == "resume":
+            assert preview["resume"]
+        if expected == (4,5):
+            options = dict(dynamic=True, scenarios=2, repeat=True, agent=True)
+            assert client.put(url + "/skill-review-settings",json={**options,"scenarios":6}).status_code == 422
+            assert client.put(url + "/skill-review-settings",json=options).status_code == 200
+            assert call(path, dict(confirmed=False))["preview"]["options"] == options
+            call(path, dict(confirmed=True),409)
+        with patch.object(bench,"scenarios",wraps=bench.scenarios) as builder, \
+             patch.object(bench,"evaluate",wraps=bench.evaluate) as check, \
+             patch.object(llm,"get_llm",return_value=fake) as model:
+            call(path, dict(confirmed=False))
+            assert not (builder.called or check.called or model.called)
+            result = call(path, dict(confirmed=True,options=options))
+            assert check.call_count == (0 if preview["resume"] else 28 if options["repeat"] else 12)
+            assert builder.call_count == int(options["dynamic"])
+            assert len(fake.calls) == int(options["agent"])
+            assert model.called == options["agent"]
         report = result["report"]
         assert (report["before"], report["after"]) == expected
         d.setdefault("reports", {})[cid] = report
@@ -179,7 +202,34 @@ def phase(base, stage):
             == "excluded"
         )
         call(path, dict(confirmed=True), 409)
-        return result["candidate"]["status"]
+        assert result["candidate"]["status"] == "reviewing" and not result["candidate"]["trial"]["active"]
+        assert report["plan"]["options"] == options
+        assert len(report["checks"].get("dynamic", [])) == (2 if options["dynamic"] else 0)
+        assert bool(report["checks"].get("repeat")) == options["repeat"]
+        assert report["checks"]["fixed"][0]["candidate_evidence"]
+        if options["agent"]:
+            assert report["plan"]["advice"]["case"] == report["checks"]["dynamic"][0]["case"]
+            assert queue()[d["C"]]["state"] == "awaiting_review"
+            invalid = llm.FakeLLM('{"ref":"missing-99","suggestion":"无依据"}')
+            assert "error" in skill_review.advice(report, V2, invalid)
+            for key in ("dynamic", "repeat"):
+                copy = json.loads(json.dumps(report))
+                copy["checks"][key][0].update(baseline=True, candidate=False)
+                if key == "repeat":
+                    copy["checks"][key][0]["candidate"] = not copy["checks"]["fixed"][0]["candidate"]
+                skill_review.summarize(copy, copy["plan"], copy["checks"])
+                assert not copy["eligible"]
+        else:
+            assert "advice" not in report["plan"]
+        endpoint = "/candidates/" + cid + "/review"
+        decision = dict(action="accept", reviewer="alice", validation_task_id=report["task_id"])
+        assert client.post(endpoint,json={**decision,"validation_task_id":"wrong"}).status_code == 409
+        if not report["eligible"]:
+            assert client.post(endpoint,json=decision).status_code == 409
+            decision["action"]="reject"
+        response=client.post(endpoint,json=decision)
+        assert response.status_code == 200, response.text
+        return response.json()["status"]
 
     if stage == "freeze":
         empty, _ = start("empty")

@@ -1,0 +1,73 @@
+.projectgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 295px), 1fr));
+  gap: 16px;
+  margin-top: 26px;
+}
+.projecttile {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  font-weight: 400;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.projecttile:hover {
+  border-color: #8aa9ed;
+  box-shadow: 0 6px 20px #23467e0c;
+}
+.projecttile .line {
+  justify-content: flex-start;
+}
+.projecttile .line > svg {
+  margin-left: auto;
+  color: #8393ae;
+}
+.projecticon {
+  background: #eef3ff;
+  color: var(--blue);
+  padding: 9px;
+  display: flex;
+  border-radius: 11px;
+}
+.projecticon svg {
+  width: 23px;
+  height: 23px;
+}
+.projecttile p {
+  flex: 1;
+}
+.projecttile .inline {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  gap: 18px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.projecthelp {
+  padding: 18px 22px;
+  background: #edf2ff;
+  border-radius: 12px;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.projecthelp p {
+  margin: 6px 0 0;
+}
+.projecthelp small {
+  display: block;
+  margin-top: 8px;
+}
+.removeProject {
+  color: #aa4831;
+}
+.recommend summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 600;
+}

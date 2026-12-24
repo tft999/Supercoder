@@ -4,6 +4,7 @@ from contextlib import closing
 import wiki_transaction as wt
 import project_knowledge as pk
 import task_trace
+import skill_review
 
 IMPACT_TITLE = "# Skill Impact\n\n> 验证门禁自动追加：技能候选的接受、拒绝、逐用例结果与来源版本。\n"
 
@@ -79,9 +80,15 @@ def compare(con, candidate, snapshot, tid):
     if any(set(p["source_refs"]) & {x["id"] for x in packet["raw"]}
            for p in (pk.get_wiki_page(key) for key in candidate["page_ids"])):
         raise pk.Conflict("验证任务不能同时作为技能来源")
-    expected = {(arm,i): digest for arm,digest in (
+    row = con.execute("SELECT plan FROM skill_validation_runs WHERE candidate_id=? AND task_id=?",
+                      (candidate["id"], tid)).fetchone()
+    if not row:
+        raise pk.Conflict("验证任务与此提案不匹配")
+    plan = json.loads(row[0]) if row[0] else skill_review.plan(skill_review.DEFAULT, "")
+    suites = dict(skill_review.suites(plan, snapshot["cases"]))
+    expected = {(skill_review.run_id(suite,arm),i): (digest,case) for arm,digest in (
         ("baseline",snapshot["baseline_digest"]),("candidate",snapshot["digest"]))
-        for i in range(len(snapshot["cases"]))}
+        for suite, names in suites.items() for i,case in enumerate(names)}
     results = {}
     for event in packet["events"]:
         if event["kind"]!="test":
@@ -100,15 +107,23 @@ def compare(con, candidate, snapshot, tid):
         if not any(x["id"]==event["raw_id"] and x["content_digest"]==pk._digest(data) for x in packet["raw"]):
             raise pk.Conflict("验证记录已变化")
         record = json.loads(data)
-        if (record["tool"] != expected[key] or record["truncated"] or
-                record["content"].split("\n",1)[0] != snapshot["cases"][key[1]] or
+        if (record["tool"] != expected[key][0] or record["truncated"] or
+                record["content"].split("\n",1)[0] != expected[key][1] or
                 record["exit_code"] != event["exit_code"] or record["exit_code"] not in (0,1)):
             raise pk.Conflict("测试记录的技能摘要、用例、完整性或退出码不符")
-        results[key] = record["exit_code"]==0
+        results[key] = (record["exit_code"]==0, event["raw_id"], record["content"].partition("\n")[2][:500])
     if results.keys()!=expected.keys():
         raise pk.Conflict("缺少配对测试，保持原版本")
-    cases = [dict(case=name, baseline=results["baseline",i], candidate=results["candidate",i])
-             for i,name in enumerate(snapshot["cases"])]
+    pairs = {}
+    for suite,names in suites.items():
+        pairs[suite] = []
+        for i,name in enumerate(names):
+            pair = dict(case=name)
+            for arm in ("baseline","candidate"):
+                passed, raw_id, detail = results[skill_review.run_id(suite,arm),i]
+                pair.update({arm:passed, arm+"_evidence":raw_id, arm+"_detail":detail})
+            pairs[suite].append(pair)
+    cases = [{k:row[k] for k in ("case","baseline","candidate")} for row in pairs["fixed"]]
     before = sum(x["baseline"] for x in cases)
     after = sum(x["candidate"] for x in cases)
     best = max(before, old["score"] if old else 0)
@@ -128,9 +143,11 @@ def compare(con, candidate, snapshot, tid):
                snapshot["baseline_digest"]!=snapshot["digest"] and
                all(c["baseline"]==c["candidate"] for c in cases))
     gained = [x["case"] for x in cases if x["candidate"] and not x["baseline"]]
-    return dict(task_id=tid, cases=cases, before=before, after=after, best=best, neutral=neutral,
+    report = dict(task_id=tid, cases=cases, before=before, after=after, best=best, neutral=neutral,
                 gained=gained, behavior_improved=bool(old and gained and after>best and not regressions),
                 regressions=regressions, revalidated=revalidated, improved=after>best and not regressions)
+    skill_review.summarize(report, plan, pairs)
+    return report
 
 
 def base_snapshot(con, snapshot):
@@ -158,7 +175,6 @@ def _active_rows(con, project_id):
 
 def active_skills(project_id, task_id=None):
     """Return the frozen active skill set. Only these are provisioned to executors."""
-    pk.ensure_schema()
     with closing(pk._connect()) as con:
         return available(con, project_id, task_id)
 
@@ -212,7 +228,6 @@ def available(con, project_id, task_id=None, *, history=False):
 
 def impact_text(project_id):
     """Read the program-maintained skill impact tracker."""
-    pk.ensure_schema()
     pk.get_project(project_id)
     path = pk._space_root(project_id) / "wiki" / "skill-impact.md"
     return wt.read_text(path) or IMPACT_TITLE

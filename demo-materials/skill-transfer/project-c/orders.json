@@ -1,0 +1,11 @@
+{
+  "task": "计算各订单未履约件数并列出超额订单。C 采用供应商确认量作为起点，取消与已交付均冲减，结果下限为零，冲减超过确认量时标异常。",
+  "orders": [
+    {"id":"C01","ordered":120,"confirmed":100,"cancelled":10,"delivered":40},
+    {"id":"C02","ordered":42,"confirmed":32,"cancelled":12,"delivered":20},
+    {"id":"C03","ordered":50,"confirmed":25,"cancelled":9,"delivered":20},
+    {"id":"C04","ordered":64,"confirmed":0,"cancelled":0,"delivered":0},
+    {"id":"C05","ordered":75,"confirmed":75,"cancelled":0,"delivered":7},
+    {"id":"C06","ordered":10,"confirmed":8,"cancelled":9,"delivered":0}
+  ]
+}

@@ -6,9 +6,42 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import db, knowledge_api, device_pairing
+import db, knowledge_api, device_pairing, market_api
+import library_wiki
+import quality
+import desk_admin
+import market_review
+import library_catalog
+import team_skills
+import space_ipd
+import space_review
+import assistants
+import resource_discovery
+import resource_catalog
+import environment_resources
+import space_lab
+import library_maintenance
+import work_files
+import threading
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Supercoder")
+@asynccontextmanager
+async def lifespan(app):
+    import learning
+    resource_discovery.warmup()
+    stop = threading.Event()
+    worker = threading.Thread(target=learning.run, args=(stop,), daemon=True)
+    worker.start()
+    maintenance = library_maintenance.start(stop)
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=3)
+        for thread in maintenance: thread.join(timeout=2)
+
+
+app = FastAPI(title="Supercoder", lifespan=lifespan)
 
 
 def authenticated(authorization: str = Header(default="")):
@@ -17,7 +50,22 @@ def authenticated(authorization: str = Header(default="")):
 
 
 app.include_router(knowledge_api.router, dependencies=[Depends(authenticated)])
+app.include_router(market_api.router, dependencies=[Depends(authenticated)])
 app.include_router(device_pairing.router)
+app.include_router(quality.router)
+app.include_router(desk_admin.router)
+app.include_router(market_review.router)
+app.include_router(team_skills.router)
+app.include_router(space_ipd.router)
+app.include_router(space_review.router)
+app.include_router(assistants.router)
+app.include_router(resource_discovery.router)
+app.include_router(resource_catalog.router)
+app.include_router(environment_resources.router)
+app.include_router(space_lab.router)
+app.include_router(library_catalog.router)
+app.include_router(library_wiki.router)
+app.include_router(work_files.router)
 
 
 def mount_web():

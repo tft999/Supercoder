@@ -1,0 +1,5 @@
+[
+  {"id":"A/r1","base":"ordered","deduct":["delivered"],"note":"A 以原订单为准，只扣已交付。"},
+  {"id":"B/r2","base":"ordered","deduct":["delivered","cancelled"],"note":"B 以订单为准，同时扣取消和已交付。"},
+  {"id":"S2/v2","note":"先核对本地起算字段，再汇总冲减量。先标记负数，再归零。"}
+]

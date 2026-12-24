@@ -1,0 +1,157 @@
+@media (min-width: 761px) {
+  .rc {
+    color: #263955;
+    max-width: 1220px;
+    margin: auto;
+    overflow-wrap: anywhere;
+  }
+  .rc header h1 {
+    margin: 0 0 6px;
+  }
+  .rc small {
+    color: #657891;
+    font-size: 13px;
+  }
+  .rc nav,
+  .rc-actions,
+  .rc-actions a,
+  .rc-actions button,
+  .rc-filters,
+  .rc-filters label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rc-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .rc-actions a,
+  .rc-actions button {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .rc-actions svg,
+  .rc-filters svg {
+    width: 16px;
+    height: 16px;
+  }
+  .rc nav {
+    border-bottom: 1px solid #dce5ef;
+    gap: 24px;
+    margin: 20px 0;
+    flex-wrap: wrap;
+  }
+  .rc nav a {
+    padding: 12px 2px;
+    color: #536982;
+    font-size: 15px;
+    font-weight: 600;
+    border-bottom: 3px solid transparent;
+  }
+  .rc nav a[aria-current] {
+    color: #255ad8;
+    border-color: #255ad8;
+  }
+  .rc nav b {
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 9px;
+    font-size: 12px;
+    background: #e6eeff;
+    color: #255ad8;
+  }
+  .rc-filters {
+    margin: 20px 0;
+    gap: 14px;
+  }
+  .rc-filters label {
+    background: white;
+    border: 1px solid #dce5ef;
+    border-radius: 10px;
+    padding-left: 14px;
+    flex: 1;
+    min-width: 0;
+    color: #718399;
+  }
+  .rc-filters label:focus-within {
+    outline: 2px solid #5485eb;
+  }
+  .rc-filters input {
+    border: none;
+    box-shadow: none;
+    min-width: 0;
+    width: 100%;
+    background: transparent;
+  }
+  .rc-filters select {
+    width: 26%;
+    min-width: 140px;
+  }
+  .rc-list {
+    margin-top: 12px;
+    background: white;
+    border: 1px solid #dce5ef;
+    border-radius: 15px;
+  }
+  .rc-list article {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 120px minmax(0, 1.6fr) minmax(0, 1fr) 162px;
+    gap: 14px;
+    padding: 20px;
+  }
+  .rc-list article + article {
+    border-top: 1px solid #e6edf6;
+  }
+  .rc-list article > span {
+    background: #edf4ff;
+    color: #305c9d;
+    font-size: 13px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    justify-self: start;
+  }
+  .rc-list article > a {
+    font-size: 14px;
+    color: #48658c;
+  }
+  .rc-list article small {
+    display: block;
+    margin-top: 5px;
+  }
+  .rc-empty {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 64px 10px;
+    color: #657891;
+  }
+  .rc-empty svg {
+    height: 34px;
+    width: 34px;
+    color: #6b8cc6;
+  }
+}
+@media (min-width: 761px) and (max-width: 1060px) {
+  .rc-list article {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rc-list article > div:nth-child(2) {
+    grid-row: 2;
+  }
+}
+@media (min-width: 761px) {
+  .rc-impact {
+    margin: 12px 0;
+    padding: 16px;
+    border-radius: 10px;
+    background: #fff5e5;
+    color: #74451b;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  .rc-impact p {
+    margin: 4px 0;
+  }
+}

@@ -309,29 +309,9 @@ LINT_PROMPT_DEFAULT = """# Lint Prompt
 
 PAGE_TEMPLATE_DEFAULT = """# {{title}}
 
-## 适用范围
+围绕一个值得反复查阅的主题，用自己的话解释它。按材料决定篇幅和结构，可直接写一段解释、一组例子、比较表或带注释的代码。无需固定小标题。
 
-适用于哪类任务、哪些条件。
-
-## 工作要求
-
-需要完成什么、输入输出是什么。
-
-## 执行方法
-
-步骤、工具、API 用法、决策条件。
-
-## 交付物与质量标准
-
-中间产物、格式、验收标准。
-
-## 经验与失败
-
-失败原因、恢复策略、不要做什么。
-
-## 依据
-
-来源 Raw / 企业规范链接。
+用 [[已有页面标题]] 或 [[已有页面标题|自然称呼]] 连接上下文。合并重复证据，指出哪些结论仍有争议。来源与变更历史由系统另存。
 """
 
 
@@ -407,476 +387,13 @@ def _connect() -> sqlite3.Connection:
         return wt.active().connection
     conn = sqlite3.connect(db.DB_PATH, timeout=20)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-
-def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
-    cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
-    if cols and column not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
-
-
-def ensure_schema() -> None:
-    """Idempotent; called lazily so temp DB tests and old DBs both work."""
-    if wt.active():
-        return
-    conn = _connect()
     try:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS wiki_commits (token TEXT PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS task_events (
-            task_id TEXT NOT NULL REFERENCES project_tasks(id), run_id TEXT NOT NULL,
-            seq INTEGER NOT NULL, digest TEXT NOT NULL, kind TEXT NOT NULL, exit_code INTEGER,
-            raw_id TEXT UNIQUE NOT NULL REFERENCES raw_sources(id), PRIMARY KEY(task_id,run_id,seq));
-        CREATE TABLE IF NOT EXISTS task_event_context (
-            raw_id TEXT PRIMARY KEY REFERENCES raw_sources(id), context TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS skill_deferrals (
-            task_id TEXT PRIMARY KEY REFERENCES project_tasks(id),
-            page_id TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL,
-            actor TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS skill_validation_runs (
-            candidate_id TEXT PRIMARY KEY REFERENCES wiki_skill_trials(candidate_id),
-            task_id TEXT UNIQUE NOT NULL REFERENCES project_tasks(id));
-        CREATE TABLE IF NOT EXISTS task_consolidations (
-            task_id TEXT PRIMARY KEY REFERENCES project_tasks(id), status TEXT NOT NULL,
-            packet TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS task_proposals (
-            id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES project_tasks(id),
-            status TEXT NOT NULL, preview TEXT NOT NULL, author TEXT NOT NULL,
-            created_at TEXT NOT NULL, decision_by TEXT, decided_at TEXT, result TEXT);
-        CREATE INDEX IF NOT EXISTS proposals_by_task ON task_proposals(task_id);
-        CREATE TABLE IF NOT EXISTS wiki_bases (
-            page_id TEXT NOT NULL, revision INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
-            PRIMARY KEY(page_id,revision));
-        CREATE TABLE IF NOT EXISTS projects (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            project_type TEXT NOT NULL DEFAULT 'ai_capability',
-            process_template TEXT NOT NULL DEFAULT 'team_v1',
-            status TEXT NOT NULL DEFAULT 'active',
-            owner TEXT NOT NULL DEFAULT '',
-            description TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS share_members (
-            project_id TEXT REFERENCES projects(id), username TEXT, role TEXT NOT NULL,
-            PRIMARY KEY(project_id, username));
-        CREATE TABLE IF NOT EXISTS shared_versions (
-            asset_id TEXT, version INTEGER, project_id TEXT REFERENCES projects(id), page_id TEXT,
-            revision INTEGER, source_hash TEXT, public_json TEXT, digest TEXT, applicant TEXT,
-            state TEXT, created TEXT, PRIMARY KEY(asset_id,version), UNIQUE(page_id,version));
-        CREATE UNIQUE INDEX IF NOT EXISTS share_current ON shared_versions(asset_id)
-            WHERE state='published';
-        CREATE TABLE IF NOT EXISTS reuse_events (
-            id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-            receipt_id TEXT NOT NULL REFERENCES retrieval_receipts(id),
-            asset_id TEXT NOT NULL, version INTEGER NOT NULL, actor TEXT NOT NULL,
-            action TEXT NOT NULL DEFAULT 'found', note TEXT NOT NULL DEFAULT '',
-            derived_page_id TEXT, created_at TEXT NOT NULL, decided_at TEXT,
-            UNIQUE(receipt_id,asset_id,version),
-            FOREIGN KEY(asset_id,version) REFERENCES shared_versions(asset_id,version));
-        CREATE INDEX IF NOT EXISTS reuse_by_project ON reuse_events(project_id,actor);
-        CREATE TABLE IF NOT EXISTS reuse_choices (
-            event_id TEXT PRIMARY KEY REFERENCES reuse_events(id),
-            scenario INTEGER NOT NULL CHECK(scenario > 0), observed TEXT);
-        CREATE TABLE IF NOT EXISTS reuse_outcomes (
-            event_id TEXT PRIMARY KEY REFERENCES reuse_events(id),
-            result TEXT NOT NULL, test_ref TEXT NOT NULL, confirmed_by TEXT NOT NULL,
-            created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS reuse_suggestions (
-            id TEXT PRIMARY KEY, event_id TEXT NOT NULL UNIQUE REFERENCES reuse_outcomes(event_id),
-            advice TEXT NOT NULL, created TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
-            decided_by TEXT, decided_at TEXT, revision INTEGER, raw_id TEXT);
-        CREATE TABLE IF NOT EXISTS share_decisions (
-            asset_id TEXT, version INTEGER, reviewer TEXT, action TEXT, reason TEXT, decided TEXT);
-        CREATE TABLE IF NOT EXISTS project_tasks (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL REFERENCES projects(id),
-            stage_id INTEGER,
-            stage_key TEXT NOT NULL DEFAULT '',
-            title TEXT NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            owner TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            agent_session_id TEXT NOT NULL DEFAULT '',
-            stage_confidence REAL,
-            stage_source TEXT NOT NULL DEFAULT 'human',
-            outcome TEXT NOT NULL DEFAULT '',
-            completion_summary TEXT NOT NULL DEFAULT '',
-            task_kind TEXT NOT NULL DEFAULT 'work',
-            knowledge_mode TEXT NOT NULL DEFAULT 'wiki',
-            created_at TEXT NOT NULL,
-            completed_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS project_knowledge_spaces (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL UNIQUE REFERENCES projects(id),
-            root_ref TEXT NOT NULL,
-            schema_version TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS raw_sources (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL REFERENCES projects(id),
-            task_id TEXT,
-            stage_key TEXT NOT NULL DEFAULT '',
-            source_type TEXT NOT NULL,
-            content_path TEXT NOT NULL,
-            content_digest TEXT NOT NULL,
-            captured_at TEXT NOT NULL,
-            actor TEXT NOT NULL DEFAULT '',
-            via_agent TEXT NOT NULL DEFAULT '',
-            authority_level TEXT NOT NULL DEFAULT '',
-            source_version TEXT NOT NULL DEFAULT '',
-            redaction_status TEXT NOT NULL DEFAULT 'unreviewed',
-            summary TEXT NOT NULL DEFAULT ''
-        );
-        CREATE TABLE IF NOT EXISTS wiki_pages (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL REFERENCES projects(id),
-            stage_key TEXT NOT NULL,
-            path TEXT NOT NULL,
-            title TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            memory_scope TEXT NOT NULL DEFAULT 'long_term',
-            authority TEXT NOT NULL DEFAULT 'project',
-            authority_ref TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'draft',
-            confidence TEXT NOT NULL DEFAULT 'medium',
-            valid_until TEXT,
-            supersedes TEXT,
-            source_refs_json TEXT NOT NULL DEFAULT '[]',
-            topic_key TEXT NOT NULL DEFAULT '',
-            owner TEXT NOT NULL DEFAULT '',
-            wiki_type TEXT NOT NULL DEFAULT 'untyped',
-            up TEXT NOT NULL DEFAULT '',
-            tags_json TEXT NOT NULL DEFAULT '[]',
-            edges_json TEXT NOT NULL DEFAULT '{}',
-            derived_from_json TEXT NOT NULL DEFAULT '[]',
-            decided_at TEXT,
-            content_digest TEXT NOT NULL,
-            git_commit TEXT NOT NULL DEFAULT '',
-            updated_at TEXT NOT NULL,
-            UNIQUE(project_id, path)
-        );
-        CREATE TABLE IF NOT EXISTS digest_runs (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            task_id TEXT NOT NULL DEFAULT '',
-            raw_ids_json TEXT NOT NULL DEFAULT '[]',
-            mode TEXT NOT NULL DEFAULT 'agent_assisted',
-            status TEXT NOT NULL,
-            proposal_json TEXT NOT NULL DEFAULT '{}',
-            applied_pages_json TEXT NOT NULL DEFAULT '[]',
-            created_at TEXT NOT NULL,
-            applied_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS stage_consolidations (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            stage_key TEXT NOT NULL,
-            trigger TEXT NOT NULL DEFAULT 'manual',
-            status TEXT NOT NULL,
-            packet_json TEXT NOT NULL DEFAULT '{}',
-            proposal_json TEXT NOT NULL DEFAULT '{}',
-            applied_pages_json TEXT NOT NULL DEFAULT '[]',
-            error TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            applied_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS lint_runs (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            status TEXT NOT NULL,
-            issues_json TEXT NOT NULL DEFAULT '[]',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS knowledge_candidates (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            target_resource_type TEXT NOT NULL,
-            title TEXT NOT NULL,
-            abstract TEXT NOT NULL DEFAULT '',
-            scope TEXT NOT NULL DEFAULT '',
-            page_ids_json TEXT NOT NULL DEFAULT '[]',
-            evidence_refs_json TEXT NOT NULL DEFAULT '[]',
-            status TEXT NOT NULL DEFAULT 'proposed',
-            proposed_by TEXT NOT NULL DEFAULT '',
-            reviewed_by TEXT NOT NULL DEFAULT '',
-            review_comment TEXT NOT NULL DEFAULT '',
-            resource_name TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            reviewed_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS wiki_skill_trials (
-            candidate_id TEXT PRIMARY KEY REFERENCES knowledge_candidates(id),
-            snapshot TEXT NOT NULL, report TEXT, active INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS task_skill_pins (
-            task_id TEXT NOT NULL REFERENCES project_tasks(id),
-            candidate_id TEXT NOT NULL REFERENCES wiki_skill_trials(candidate_id),
-            PRIMARY KEY(task_id,candidate_id));
-        CREATE TABLE IF NOT EXISTS skill_searches (
-            id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES project_tasks(id),
-            actor TEXT NOT NULL, epoch INTEGER NOT NULL, decision TEXT NOT NULL,
-            fetched TEXT NOT NULL DEFAULT '[]', outcome TEXT NOT NULL DEFAULT 'pending',
-            created_at TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS skill_search_task ON skill_searches(task_id);
-        CREATE TABLE IF NOT EXISTS skill_boundaries (
-            task_id TEXT NOT NULL REFERENCES project_tasks(id), epoch INTEGER NOT NULL,
-            event_count INTEGER NOT NULL, decision TEXT NOT NULL, created_at TEXT NOT NULL,
-            PRIMARY KEY(task_id,epoch));
-        CREATE TABLE IF NOT EXISTS skill_origins (
-            candidate_id TEXT PRIMARY KEY REFERENCES wiki_skill_trials(candidate_id),
-            kind TEXT NOT NULL, parent TEXT NOT NULL, details TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS wiki_log (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            verb TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            actor TEXT NOT NULL DEFAULT '',
-            via_agent TEXT NOT NULL DEFAULT '',
-            detail TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS team_members (
-            username TEXT PRIMARY KEY,
-            display_name TEXT NOT NULL DEFAULT '',
-            role TEXT NOT NULL DEFAULT 'employee',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS team_activity (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            actor TEXT NOT NULL DEFAULT '',
-            role TEXT NOT NULL DEFAULT '',
-            via_agent TEXT NOT NULL DEFAULT '',
-            action TEXT NOT NULL,
-            subject_type TEXT NOT NULL DEFAULT 'page',
-            subject_id TEXT NOT NULL DEFAULT '',
-            detail TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS glossary_terms (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            term TEXT NOT NULL,
-            definition TEXT NOT NULL DEFAULT '',
-            owner TEXT NOT NULL DEFAULT '',
-            source_page_id TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            UNIQUE(project_id, term)
-        );
-        CREATE TABLE IF NOT EXISTS team_questions (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            question TEXT NOT NULL,
-            context TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            owner TEXT NOT NULL DEFAULT '',
-            resolved_by_page TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS project_templates (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            kind TEXT NOT NULL DEFAULT 'base',
-            config_json TEXT NOT NULL DEFAULT '{}',
-            version INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS project_lineage (
-            project_id TEXT PRIMARY KEY,
-            template_id TEXT NOT NULL DEFAULT '',
-            tier TEXT NOT NULL DEFAULT 'variant',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS agent_overlays (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            agent TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT '',
-            notes TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            UNIQUE(project_id, agent)
-        );
-        CREATE TABLE IF NOT EXISTS schema_documents (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            doc_type TEXT NOT NULL,
-            version INTEGER NOT NULL,
-            path TEXT NOT NULL,
-            content_digest TEXT NOT NULL,
-            changelog TEXT NOT NULL DEFAULT '',
-            updated_by TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'active',
-            source_url TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            UNIQUE(project_id, doc_type, version)
-        );
-        CREATE TABLE IF NOT EXISTS retrieval_receipts (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            stage_key TEXT NOT NULL DEFAULT '',
-            task_id TEXT NOT NULL DEFAULT '',
-            session_id TEXT NOT NULL DEFAULT '',
-            trigger TEXT NOT NULL DEFAULT 'explicit',
-            query_text TEXT NOT NULL DEFAULT '',
-            query_sha256 TEXT NOT NULL DEFAULT '',
-            query_terms_json TEXT NOT NULL DEFAULT '[]',
-            scope TEXT NOT NULL DEFAULT '',
-            results_json TEXT NOT NULL DEFAULT '[]',
-            sufficient INTEGER,
-            sufficiency_reason TEXT NOT NULL DEFAULT '',
-            missing_topics_json TEXT NOT NULL DEFAULT '[]',
-            used_pages_json TEXT NOT NULL DEFAULT '[]',
-            feedback_id TEXT NOT NULL DEFAULT '',
-            latency_ms REAL,
-            actor TEXT NOT NULL DEFAULT '',
-            via_agent TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS memory_gaps (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            stage_key TEXT NOT NULL DEFAULT '',
-            task_id TEXT NOT NULL DEFAULT '',
-            receipt_id TEXT NOT NULL DEFAULT '',
-            gap_type TEXT NOT NULL,
-            topic_key TEXT NOT NULL DEFAULT '',
-            query_text TEXT NOT NULL DEFAULT '',
-            detail TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            hits INTEGER NOT NULL DEFAULT 1,
-            closed_by_pages_json TEXT NOT NULL DEFAULT '[]',
-            created_at TEXT NOT NULL,
-            closed_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS retrieval_chains (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            task_id TEXT NOT NULL DEFAULT '',
-            session_id TEXT NOT NULL DEFAULT '',
-            question TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            steps INTEGER NOT NULL DEFAULT 0,
-            reads INTEGER NOT NULL DEFAULT 0,
-            budget INTEGER NOT NULL DEFAULT 15,
-            note TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            finished_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS memory_feedback (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            task_id TEXT NOT NULL DEFAULT '',
-            receipt_ids_json TEXT NOT NULL DEFAULT '[]',
-            source TEXT NOT NULL DEFAULT 'human',
-            outcome TEXT NOT NULL,
-            confidence_in_feedback TEXT NOT NULL DEFAULT 'high',
-            diagnosis TEXT NOT NULL DEFAULT '',
-            page_ids_json TEXT NOT NULL DEFAULT '[]',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS error_book (
-            id TEXT PRIMARY KEY,
-            project_id TEXT NOT NULL,
-            fingerprint TEXT NOT NULL,
-            category TEXT NOT NULL,
-            phenomenon TEXT NOT NULL DEFAULT '',
-            root_cause TEXT NOT NULL DEFAULT '',
-            constraint_rule TEXT NOT NULL DEFAULT '',
-            verify_method TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            occurrences INTEGER NOT NULL DEFAULT 1,
-            affected_json TEXT NOT NULL DEFAULT '[]',
-            auto_fixable INTEGER NOT NULL DEFAULT 0,
-            severity TEXT NOT NULL DEFAULT 'warning',
-            first_seen TEXT NOT NULL,
-            last_seen TEXT NOT NULL,
-            closed_at TEXT,
-            UNIQUE(project_id, fingerprint)
-        );
-        """)
-        for table, column, ddl in [
-            ("execution_runs", "project_id", "TEXT"),
-            ("execution_runs", "task_id", "TEXT"),
-            ("execution_runs", "stage_key", "TEXT"),
-            ("usages", "project_id", "TEXT"),
-            ("usages", "task_id", "TEXT"),
-            ("usages", "stage_key", "TEXT"),
-            ("resources", "origin_project_id", "TEXT"),
-            ("resources", "origin_candidate_id", "TEXT"),
-            ("wiki_pages", "owner", "TEXT NOT NULL DEFAULT ''"),
-            ("wiki_pages", "wiki_type", "TEXT NOT NULL DEFAULT 'untyped'"),
-            ("wiki_pages", "up", "TEXT NOT NULL DEFAULT ''"),
-            ("wiki_pages", "tags_json", "TEXT NOT NULL DEFAULT '[]'"),
-            ("wiki_pages", "edges_json", "TEXT NOT NULL DEFAULT '{}'"),
-            ("raw_sources", "feedback_id", "TEXT"),
-            ("wiki_pages", "derived_from_json", "TEXT NOT NULL DEFAULT '[]'"),
-            ("wiki_pages", "decided_at", "TEXT"),
-            ("schema_documents", "source_url", "TEXT NOT NULL DEFAULT ''"),
-            ("stage_consolidations", "confirmed_by", "TEXT NOT NULL DEFAULT ''"),
-            ("stage_consolidations", "confirmation_note", "TEXT NOT NULL DEFAULT ''"),
-            ("wiki_pages", "provenance", "TEXT NOT NULL DEFAULT 'observed'"),
-            ("wiki_pages", "revision_state", "TEXT NOT NULL DEFAULT 'none'"),
-            ("wiki_pages", "aliases_json", "TEXT NOT NULL DEFAULT '[]'"),
-            ("wiki_pages", "access", "TEXT NOT NULL DEFAULT 'team'"),
-            ("wiki_pages", "reviewed_by", "TEXT NOT NULL DEFAULT ''"),
-            ("wiki_pages", "reviewed_at", "TEXT"),
-            ("wiki_pages", "review_note", "TEXT NOT NULL DEFAULT ''"),
-            ("wiki_pages", "revision", "INTEGER NOT NULL DEFAULT 0"),
-            ("team_members", "expertise_json", "TEXT NOT NULL DEFAULT '[]'"),
-            ("retrieval_receipts", "chain_id", "TEXT NOT NULL DEFAULT ''"),
-            ("retrieval_receipts", "hop", "INTEGER NOT NULL DEFAULT 0"),
-            ("retrieval_receipts", "action", "TEXT NOT NULL DEFAULT 'search'"),
-            ("retrieval_receipts", "parent_receipt_id", "TEXT NOT NULL DEFAULT ''"),
-            ("retrieval_receipts", "reasoning_note", "TEXT NOT NULL DEFAULT ''"),
-            ("retrieval_receipts", "decision", "TEXT NOT NULL DEFAULT ''"),
-            ("retrieval_receipts", "tool", "TEXT NOT NULL DEFAULT 'memory_search'"),
-            ("project_tasks", "task_kind", "TEXT NOT NULL DEFAULT 'work'"),
-            ("project_tasks", "knowledge_mode", "TEXT NOT NULL DEFAULT 'wiki'"),
-        ]:
-            _ensure_column(conn, table, column, ddl)
-        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS raw_feedback_once "
-                     "ON raw_sources(feedback_id) WHERE feedback_id IS NOT NULL")
-        _seed_team_members(conn)
-        # 移除 IPD 阶段维度：旧数据统一归到项目单作用域（stage_key=""）。
-        for table in ("wiki_pages", "raw_sources", "project_tasks", "retrieval_receipts",
-                      "memory_gaps", "memory_feedback", "stage_consolidations",
-                      "knowledge_candidates", "execution_runs", "usages"):
-            try:
-                conn.execute(f"UPDATE {table} SET stage_key='' WHERE stage_key!=''")
-            except sqlite3.OperationalError:
-                pass
-        try:
-            conn.execute("UPDATE project_tasks SET stage_id=NULL WHERE stage_id IS NOT NULL")
-        except sqlite3.OperationalError:
-            pass
-        # 模板不再定义阶段：把存量模板配置里的 stages 去掉（旧表保留，只停止使用）。
-        try:
-            for row in conn.execute("SELECT id, config_json FROM project_templates").fetchall():
-                cfg = json.loads(row["config_json"] or "{}")
-                if "stages" in cfg:
-                    cfg.pop("stages", None)
-                    conn.execute("UPDATE project_templates SET config_json=?, updated_at=? WHERE id=?",
-                                 (json.dumps(cfg, ensure_ascii=False), _now(), row["id"]))
-        except sqlite3.OperationalError:
-            pass
-        conn.commit()
-        if wt.journal_path().exists():
-            conn.execute("BEGIN IMMEDIATE")
-            wt.recover(conn)
-            conn.commit()
-    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+        wt.recover_if_pending(conn)
+        return conn
+    except BaseException:
         conn.close()
+        raise
 
 
 # ---------------- content repo helpers ----------------
@@ -926,7 +443,6 @@ def atomic_write(func):
         if wt.active():
             return func(*args, **kwargs)
         with _repo_lock:
-            ensure_schema()
             try:
                 return wt.execute(_connect(),lambda:func(*args,**kwargs),_commit_paths)
             except (OSError,subprocess.CalledProcessError,RuntimeError,sqlite3.Error) as exc:
@@ -934,18 +450,7 @@ def atomic_write(func):
     return wrapped
 
 
-def _seed_team_members(conn: sqlite3.Connection) -> None:
-    now = _now()
-    for username, account_role in conn.execute("SELECT username, role FROM users"):
-        display = username
-        role = "admin" if account_role == "admin" else "employee"
-        conn.execute(
-            "INSERT OR IGNORE INTO team_members(username,display_name,role,created_at,updated_at)"
-            " VALUES(?,?,?,?,?)", (username, display, role, now, now))
-
-
 def list_members() -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute(
@@ -956,7 +461,6 @@ def list_members() -> list[dict[str, Any]]:
 
 
 def get_member(username: str) -> dict[str, Any] | None:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM team_members WHERE username=?", (username,)).fetchone()
@@ -971,7 +475,6 @@ def role_of(username: str) -> str | None:
 
 
 def set_member_role(username: str, role: str, *, actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     if role not in TEAM_ROLES:
         raise KnowledgeError(f"unknown role: {role}")
     if actor:
@@ -995,7 +498,6 @@ def set_member_role(username: str, role: str, *, actor: str = "") -> dict[str, A
 
 def add_member(username: str, *, display_name: str = "", role: str = "employee",
                actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     if role not in TEAM_ROLES:
         raise KnowledgeError(f"unknown role: {role}")
     if actor and role_of(actor) != "admin":
@@ -1017,7 +519,6 @@ def record_activity(project_id: str, *, actor: str = "", via_agent: str = "",
                     action: str, subject_type: str = "page", subject_id: str = "",
                     detail: str = "") -> None:
     try:
-        ensure_schema()
         role = role_of(actor) or ""
         conn = _connect()
         try:
@@ -1035,7 +536,6 @@ def record_activity(project_id: str, *, actor: str = "", via_agent: str = "",
 
 def list_activity(project_id: str, *, limit: int = 50, actor: str = "",
                   action: str = "") -> list[dict[str, Any]]:
-    ensure_schema()
     sql = "SELECT * FROM team_activity WHERE project_id=?"
     params: list[Any] = [project_id]
     if actor:
@@ -1069,7 +569,6 @@ def _can_view(page: dict[str, Any], viewer: str, role: str | None) -> bool:
 
 def verification_checks(project_id: str, page_id: str) -> dict[str, Any]:
     """P2 验证门：数字有证据、交叉引用可解析、frontmatter/index/log 一致、负结果保留。"""
-    ensure_schema()
     page = get_wiki_page(page_id)
     if page["project_id"] != project_id:
         raise NotFound("page not found in project")
@@ -1090,7 +589,7 @@ def verification_checks(project_id: str, page_id: str) -> dict[str, Any]:
         severity="error")
 
     bad_links = []
-    for target in re.findall(r"\[\[([^\]|#]+)", body):
+    for target in _wiki_targets(body):
         text = target.strip()
         hit = _resolve_ref(text, by_id, by_title, by_path)
         if not hit:
@@ -1132,7 +631,6 @@ def verification_checks(project_id: str, page_id: str) -> dict[str, Any]:
 def review_page(project_id: str, page_id: str, *, decision: str, reviewer: str,
                 comment: str = "", base_revision: int | None = None) -> dict[str, Any]:
     """审阅门：reviewer/admin 才能操作；通过前必须过验证门。"""
-    ensure_schema()
     if decision not in {"approve", "reject"}:
         raise KnowledgeError("decision must be approve/reject")
     from contextlib import closing
@@ -1176,7 +674,6 @@ def review_page(project_id: str, page_id: str, *, decision: str, reviewer: str,
 
 
 def list_review_queue(project_id: str, *, viewer: str = "", role: str = "") -> list[dict[str, Any]]:
-    ensure_schema()
     pages = list_wiki_pages(project_id, viewer=viewer, role=role)
     return [{"id": p["id"], "title": p["title"], "kind": p["kind"], "stage_key": p["stage_key"],
              "revision": p["revision"], "owner": p.get("owner") or "", "access": p.get("access") or "team",
@@ -1257,25 +754,19 @@ def _init_space_files(project_id: str, name: str) -> None:
     for sub in ("raw", "wiki/pages", "wiki/policies", "wiki/preferences",
                 "schema", "schema/prompts"):
         (root / sub).mkdir(parents=True, exist_ok=True)
-    (root / "wiki/index.md").write_text(f"# {name} Knowledge Base\n\n", encoding="utf-8")
-    (root / "wiki/home.md").write_text(
+    _write(root / "wiki/index.md", f"# {name} Knowledge Base\n\n")
+    _write(root / "wiki/home.md",
         f"# {name} — Project LLM-Wiki\n\n"
         "This is the team's shared project memory, maintained by humans and agents.\n\n"
         "## Navigation\n\n"
         "- [Index](index.md) — catalog of Wiki pages\n"
         "- [Log](log.md) — append-only operation history\n"
         "- [Schema](schema/knowledge-schema.md) — maintenance conventions\n\n",
-        encoding="utf-8",
     )
-    (root / "wiki/log.md").write_text(
+    _write(root / "wiki/log.md",
         f"# Wiki Log — {name}\n\n## [{_today()}] create | Wiki initialized\n"
         f"- by: system via project-knowledge\n- Initialized project LLM-Wiki space\n\n",
-        encoding="utf-8",
     )
-    defaults = _default_schema_docs()
-    for doc_type, content in defaults.items():
-        path = root / SCHEMA_DOC_TYPES[doc_type][1]
-        _write(path, content)
     _git_commit([root / "wiki", root / "schema"], f"knowledge({project_id}): init space")
     _seed_schema_documents(project_id)
 
@@ -1365,7 +856,6 @@ def _seed_schema_documents(project_id: str) -> None:
 
 
 def list_schema_documents(project_id: str) -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     _seed_schema_documents(project_id)
     conn = _connect()
@@ -1401,7 +891,6 @@ def list_schema_documents(project_id: str) -> dict[str, Any]:
 
 
 def schema_history(project_id: str, doc_type: str) -> list[dict[str, Any]]:
-    ensure_schema()
     get_project(project_id)
     if doc_type not in SCHEMA_DOC_TYPES:
         raise KnowledgeError(f"unknown schema doc_type: {doc_type}")
@@ -1418,7 +907,6 @@ def schema_history(project_id: str, doc_type: str) -> list[dict[str, Any]]:
 
 def update_schema_document(project_id: str, doc_type: str, content: str, *,
                            updated_by: str = "", changelog: str = "") -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     if doc_type not in SCHEMA_DOC_TYPES:
         raise KnowledgeError(f"unknown schema doc_type: {doc_type}")
@@ -1460,10 +948,11 @@ def update_schema_document(project_id: str, doc_type: str, content: str, *,
 
 # ---------------- project / stage / task ----------------
 
+@atomic_write
 def create_project(name: str, owner: str, description: str = "",
                    project_type: str = "ai_capability",
-                   process_template: str = "team_v1", *, protected: bool = False) -> dict[str, Any]:
-    ensure_schema()
+                   process_template: str = "team_v1", *, protected: bool = False,
+                   unique_for_owner: bool = False) -> dict[str, Any]:
     name = (name or "").strip()
     if not name:
         raise KnowledgeError("project name is required")
@@ -1471,6 +960,10 @@ def create_project(name: str, owner: str, description: str = "",
     now = _now()
     conn = _connect()
     try:
+        if unique_for_owner and conn.execute(
+            "SELECT 1 FROM projects WHERE owner=? AND name=? COLLATE NOCASE", (owner, name)
+        ).fetchone():
+            raise Conflict("当前账号已有同名项目")
         conn.execute(
             "INSERT INTO projects(id,name,project_type,process_template,owner,description,created_at,updated_at)"
             " VALUES(?,?,?,?,?,?,?,?)",
@@ -1492,24 +985,26 @@ def create_project(name: str, owner: str, description: str = "",
 
 
 def get_project(project_id: str) -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
-        row = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+        row = conn.execute("""SELECT p.*, EXISTS(
+            SELECT 1 FROM learning_settings s WHERE s.project_id=p.id
+        ) AS background_learning FROM projects p WHERE p.id=?""", (project_id,)).fetchone()
         if not row:
             raise NotFound(f"project not found: {project_id}")
         space = conn.execute(
             "SELECT * FROM project_knowledge_spaces WHERE project_id=?", (project_id,)
         ).fetchone()
         # IPD 阶段维度已移除：项目只有「项目」这一个作用域，不再返回阶段列表。
-        return {"project": dict(row),
+        project = dict(row)
+        learning = bool(project.pop("background_learning"))
+        return {"project": project, "background_learning": learning,
                 "knowledge_space": dict(space) if space else None}
     finally:
         conn.close()
 
 
 def list_projects() -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute("SELECT * FROM projects ORDER BY created_at DESC")]
@@ -1528,7 +1023,6 @@ def _stage(conn: sqlite3.Connection, project_id: str, stage_key: str) -> dict[st
 def create_task(project_id: str, title: str, description: str = "",
                 owner: str = "", agent_session_id: str = "", *,
                 task_kind: str = "work", knowledge_mode: str = "wiki") -> dict[str, Any]:
-    ensure_schema()
     if not title.strip():
         raise KnowledgeError("task title is required")
     if task_kind not in {"work", "validation", "holdout"}:
@@ -1542,6 +1036,14 @@ def create_task(project_id: str, title: str, description: str = "",
         if route:
             import skill_cycle
             decision = skill_cycle.select(conn,project_id,title+" "+description,knowledge_mode,semantic_goal=title)
+        if agent_session_id.startswith("dsh:") and task_kind=="work":
+            if not wt.active():
+                conn.execute("BEGIN IMMEDIATE")
+            prior = conn.execute("""SELECT * FROM project_tasks WHERE project_id=? AND owner=?
+                AND agent_session_id=? AND title=? AND status='open' AND task_kind='work'""",
+                (project_id,owner,agent_session_id,title.strip())).fetchone()
+            if prior:
+                return dict(prior)
         conn.execute(
             "INSERT INTO project_tasks(id,project_id,stage_id,stage_key,title,description,owner,status,"
             "agent_session_id,stage_confidence,stage_source,created_at,task_kind,knowledge_mode)"
@@ -1552,6 +1054,10 @@ def create_task(project_id: str, title: str, description: str = "",
         if route:
             skill_cycle.verify(conn,project_id,decision)
             skill_cycle.bind(conn,task_id,decision,0,0)
+        if task_kind == "work":
+            conn.execute("""INSERT INTO learning_jobs(task_id,project_id,consent_id,updated_at)
+                SELECT ?,project_id,consent_id,? FROM learning_settings WHERE project_id=?""",
+                (task_id, _now(), project_id))
         conn.commit()
     finally:
         conn.close()
@@ -1559,7 +1065,6 @@ def create_task(project_id: str, title: str, description: str = "",
 
 
 def get_task(task_id: str) -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM project_tasks WHERE id=?", (task_id,)).fetchone()
@@ -1571,11 +1076,12 @@ def get_task(task_id: str) -> dict[str, Any]:
 
 
 def list_tasks(project_id: str) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute(
-            "SELECT t.*,c.status AS consolidation_status FROM project_tasks t "
+            "SELECT t.*,c.status AS consolidation_status,"
+            " CASE WHEN t.status='open' THEN w.state END AS desktop_state FROM project_tasks t "
+            "LEFT JOIN workspace_activity w ON w.task_id=t.id "
             "LEFT JOIN task_consolidations c ON c.task_id=t.id "
             "WHERE t.project_id=? ORDER BY t.created_at DESC", (project_id,)
         )]
@@ -1585,7 +1091,6 @@ def list_tasks(project_id: str) -> list[dict[str, Any]]:
 
 def set_task_stage(task_id: str, stage_key: str, *, source: str = "agent",
                    confidence: float | None = None, confirmed_by: str = "") -> dict[str, Any]:
-    ensure_schema()
     task = get_task(task_id)
     conn = _connect()
     try:
@@ -1606,14 +1111,28 @@ def set_task_stage(task_id: str, stage_key: str, *, source: str = "agent",
     return get_task(task_id)
 
 
-def complete_task(task_id: str, outcome: str, summary: str = "") -> dict[str, Any]:
-    ensure_schema()
+def complete_task(task_id: str, outcome: str, summary: str = "", *, before_finish=None) -> dict[str, Any]:
+    if before_finish:
+        @atomic_write
+        def finish():
+            before_finish()
+            return _freeze_task(task_id, outcome, summary)
+        task = finish()
+    else:
+        task = _freeze_task(task_id, outcome, summary)
+    if task.pop("_just_completed", False):
+        _completion_feedback(task)
+    return task
+
+
+def _freeze_task(task_id, outcome, summary):
     if outcome not in {"success", "failure", "partial"}:
         raise KnowledgeError("outcome must be success/failure/partial")
     from task_trace import snapshot
     conn = _connect()
     try:
-        conn.execute("BEGIN IMMEDIATE")
+        if not wt.active():
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM project_tasks WHERE id=?", (task_id,)).fetchone()
         if not row:
             raise NotFound("task not found")
@@ -1636,6 +1155,11 @@ def complete_task(task_id: str, outcome: str, summary: str = "") -> dict[str, An
     finally:
         conn.close()
     task["consolidation_status"] = consolidation
+    task["_just_completed"] = True
+    return task
+
+
+def _completion_feedback(task):
     # Closed loop: bind the receipts of this task to the outcome (machine feedback).
     try:
         task["memory_feedback"] = _bind_task_receipts(task)
@@ -1649,7 +1173,6 @@ def complete_task(task_id: str, outcome: str, summary: str = "") -> dict[str, An
         stage_completion = {"status": "failed", "error": str(exc)}
     if stage_completion is not None:
         task["stage_completion"] = stage_completion
-    return task
 
 
 # ---------------- Raw ----------------
@@ -1661,7 +1184,6 @@ def add_raw_source(project_id: str, source_type: str, content: str | bytes, *,
                    source_version: str = "", summary: str = "",
                    redaction_status: str = "unreviewed",
                    _feedback: dict[str, Any] | None = None) -> dict[str, Any]:
-    ensure_schema()
     if source_type not in SOURCE_TYPES:
         raise KnowledgeError(f"unknown source_type: {source_type}")
     get_project(project_id)
@@ -1718,7 +1240,6 @@ def confirm_feedback_raw(project_id: str, feedback_id: str, *, task_id: str,
     """只从已绑定回执的原反馈取正文，客户端不能替换内容或来源。"""
     if not confirmed or not confirmed_by.strip():
         raise KnowledgeError("请先核对诊断并由本人确认保存证据")
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM memory_feedback WHERE project_id=? AND id=? AND task_id=?",
@@ -1745,7 +1266,6 @@ def confirm_feedback_raw(project_id: str, feedback_id: str, *, task_id: str,
 
 
 def list_raw_sources(project_id: str) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute(
@@ -1857,7 +1377,6 @@ def create_wiki_page(project_id: str, *, stage_key: str = "", title: str, kind: 
                      derived_from: list[str] | None = None,
                      decided_at: str | None = None,
                      actor: str = "", via_agent: str = "") -> dict[str, Any]:
-    ensure_schema()
     source_refs = source_refs or []
     tags = tags or []
     aliases = aliases or []
@@ -1954,7 +1473,6 @@ def update_wiki_page(page_id: str, *, title: str | None = None, body: str | None
                      decided_at: str | None = None,
                      base_revision: int | None = None,
                      actor: str = "", via_agent: str = "") -> dict[str, Any]:
-    ensure_schema()
     existing = get_wiki_page(page_id)
     project_id = existing["project_id"]
     current_revision = int(existing.get("revision") or 0)
@@ -2037,7 +1555,6 @@ def update_wiki_page(page_id: str, *, title: str | None = None, body: str | None
 
 
 def get_wiki_page(page_id: str, *, viewer: str = "", role: str = "") -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM wiki_pages WHERE id=?", (page_id,)).fetchone()
@@ -2062,7 +1579,6 @@ def get_wiki_page(page_id: str, *, viewer: str = "", role: str = "") -> dict[str
 
 def migrate_llm_wiki(project_id: str) -> None:
     """Idempotently upgrade older project pages/log to the LLM-Wiki shape."""
-    ensure_schema()
     conn = _connect()
     try:
         pages = conn.execute(
@@ -2131,7 +1647,6 @@ def migrate_llm_wiki(project_id: str) -> None:
 
 def list_wiki_pages(project_id: str, stage_key: str = "", *, viewer: str = "",
                     role: str = "") -> list[dict[str, Any]]:
-    ensure_schema()
     migrate_llm_wiki(project_id)
     conn = _connect()
     try:
@@ -2163,7 +1678,6 @@ def list_wiki_pages(project_id: str, stage_key: str = "", *, viewer: str = "",
 
 
 def wiki_index_text(project_id: str) -> str:
-    ensure_schema()
     get_project(project_id)
     migrate_llm_wiki(project_id)
     path = _space_root(project_id) / "wiki" / "index.md"
@@ -2173,7 +1687,6 @@ def wiki_index_text(project_id: str) -> str:
 
 
 def wiki_log_text(project_id: str) -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     migrate_llm_wiki(project_id)
     path = _space_root(project_id) / "wiki" / "log.md"
@@ -2311,7 +1824,6 @@ def query(project_id: str, query_text: str, *, task_id: str = "",
           reasoning_note: str = "", action: str = "search",
           viewer: str = "", role: str = "") -> dict[str, Any]:
     """Search project wiki and always leave a retrieval receipt (WASP-Mem fast loop)."""
-    ensure_schema()
     started = time.perf_counter()
     get_project(project_id)
     if task_id:
@@ -2460,7 +1972,6 @@ def query(project_id: str, query_text: str, *, task_id: str = "",
 def digest(project_id: str, *, task_id: str, raw_ids: list[str],
            proposal: dict[str, Any] | None = None, dry_run: bool = True,
            mode: str = "agent_assisted") -> dict[str, Any]:
-    ensure_schema()
     task = get_task(task_id)
     if task["project_id"] != project_id:
         raise KnowledgeError("task does not belong to project")
@@ -2568,7 +2079,6 @@ def digest(project_id: str, *, task_id: str, raw_ids: list[str],
 # ---------------- Lint ----------------
 
 def lint(project_id: str, *, record=True) -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     # 先记录索引/日志是否存在：list_wiki_pages 会触发 migrate 自动补文件，
     # 如果放在后面检查，缺失状态会被"自愈"掩盖，错误账本就记不到。
@@ -2604,22 +2114,14 @@ def lint(project_id: str, *, record=True) -> dict[str, Any]:
             if not page.get("derived_from"):
                 issues.append({"kind": "analysis_missing_derived_from", "path": page["path"],
                                "severity": "error"})
-            for section in ("Question", "Context", "Analysis", "Conclusion"):
-                if section.lower() not in body.lower():
-                    issues.append({"kind": "analysis_missing_section", "path": page["path"],
-                                   "detail": section, "severity": "warning"})
         if wiki_type == "decision":
             if not page.get("decided_at"):
                 issues.append({"kind": "decision_missing_decided_at", "path": page["path"],
                                "severity": "error"})
-            for section in ("Decision", "Options considered", "Rejected alternatives"):
-                if section.lower() not in body.lower():
-                    issues.append({"kind": "decision_missing_section", "path": page["path"],
-                                   "detail": section, "severity": "warning"})
-        for target in re.findall(r"\[\[([^\]|#]+)", body):
+        for target in _wiki_targets(body):
             target = target.strip()
             candidates = {target, f"{target}.md"}
-            if not any(p["path"].endswith(c) for c in candidates for p in pages):
+            if not any(target in (p["title"], p["id"], p.get("topic_key")) or p["path"].endswith(c) for c in candidates for p in pages):
                 issues.append({"kind": "dead_link", "path": page["path"], "detail": target,
                                "severity": "warning"})
         for edge_key, targets in (page.get("edges") or {}).items():
@@ -2774,7 +2276,6 @@ def _schema_content(project_id: str, doc_type: str) -> str:
 
 def _start_consolidation_run(project_id: str, stage_key: str, trigger: str,
                              packet: dict[str, Any]) -> str:
-    ensure_schema()
     run_id = _new_id("consol")
     conn = _connect()
     try:
@@ -3075,7 +2576,6 @@ def _close_gaps_for_pages(project_id: str, stage_key: str, page_ids: list[str]) 
 def stage_memory_packet(project_id: str, stage_key: str = "",
                         completion_summary: str = "") -> dict[str, Any]:
     """Return the bounded evidence packet for a stage (agent consolidation path)."""
-    ensure_schema()
     return _stage_memory_packet(project_id, stage_key,
                                 completion_summary=completion_summary)
 
@@ -3102,7 +2602,6 @@ def consolidate_stage(project_id: str, stage_key: str = "", *,
     The run is recorded even when it ends as `needs_agent` / `needs_confirmation`
     / `failed`.
     """
-    ensure_schema()
     get_project(project_id)
     packet = packet or _stage_memory_packet(
         project_id, stage_key, completion_summary=completion_summary)
@@ -3180,7 +2679,6 @@ def complete_stage(project_id: str, stage_key: str = "", *, summary: str = "",
                    actor: str = "", via_agent: str = "",
                    confirmed_by: str = "", confirmation_note: str = "") -> dict[str, Any]:
     """项目级整理：把项目当前的轨迹/反馈/缺口整理成 Wiki 页面（无人确认不落盘）。"""
-    ensure_schema()
     get_project(project_id)
     packet = _stage_memory_packet(project_id, "", completion_summary=summary)
     run_id = _start_consolidation_run(project_id, "", "project_digest", packet)
@@ -3200,7 +2698,6 @@ def complete_stage(project_id: str, stage_key: str = "", *, summary: str = "",
 
 
 def list_stage_consolidations(project_id: str, stage_key: str = "") -> list[dict[str, Any]]:
-    ensure_schema()
     get_project(project_id)
     sql = "SELECT * FROM stage_consolidations WHERE project_id=?"
     params: list[Any] = [project_id]
@@ -3227,7 +2724,6 @@ def stage_memory_view_model(project_id: str, stage_key: str = "", run_id: str = 
     Works for a draft (proposal passed explicitly), a recorded run, and pages
     that were already applied. Rendering lives in `stage_memory_render`.
     """
-    ensure_schema()
     project = get_project(project_id)
     if stage_key:
         raise KnowledgeError("IPD stages have been removed; do not pass stage_key")
@@ -3390,7 +2886,6 @@ def create_candidate(project_id: str, *, page_ids: list[str], target_resource_ty
                      title: str, abstract: str = "", scope: str = "",
                      evidence_refs: list[str] | None = None, proposed_by: str = "",
                      skill_body: str = "", validation_cases: list[str] | None = None) -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     if not page_ids:
         raise KnowledgeError("page_ids is required")
@@ -3431,7 +2926,6 @@ def create_candidate(project_id: str, *, page_ids: list[str], target_resource_ty
 
 def get_candidate(candidate_id: str) -> dict[str, Any]:
     import wiki_skill
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM knowledge_candidates WHERE id=?", (candidate_id,)).fetchone()
@@ -3450,7 +2944,6 @@ def get_candidate(candidate_id: str) -> dict[str, Any]:
 
 def list_candidates(project_id: str) -> list[dict[str, Any]]:
     import wiki_skill
-    ensure_schema()
     conn = _connect()
     try:
         rows = conn.execute(
@@ -3484,8 +2977,7 @@ def list_candidates(project_id: str) -> list[dict[str, Any]]:
 
 @atomic_write
 def review_candidate(candidate_id: str, action: str, reviewer: str, comment: str = "",
-                     validation_task_id: str = "") -> dict[str, Any]:
-    ensure_schema()
+                     validation_task_id: str = "", *, market_decision=False) -> dict[str, Any]:
     if action not in {"accept", "reject", "review"}:
         raise KnowledgeError("action must accept/reject/review")
     candidate = get_candidate(candidate_id)
@@ -3496,21 +2988,26 @@ def review_candidate(candidate_id: str, action: str, reviewer: str, comment: str
     try:
         if candidate.get("trial"):
             import wiki_skill
+            if not market_decision and conn.execute(
+                "SELECT 1 FROM market_submissions WHERE candidate_id=?", (candidate_id,)
+            ).fetchone():
+                raise Conflict("该提案已提交市场，请等待平台管理员审批")
             trial = wiki_skill.trial(conn,candidate_id)
             state = conn.execute("SELECT status FROM knowledge_candidates WHERE id=?", (candidate_id,)).fetchone()[0]
             if state not in ("proposed","reviewing"):
                 raise Conflict("候选已处理，请查看验证记录")
+            report = trial.get("report")
             if action == "accept":
                 if not validation_task_id:
                     raise KnowledgeError("请指定独立的验证任务")
-                report = wiki_skill.compare(conn,candidate,trial,validation_task_id)
-                if report["improved"] or report.get("revalidated"):
-                    conn.execute("UPDATE wiki_skill_trials SET active=0 WHERE candidate_id=?",
-                                 (trial["baseline_id"],))
-                else:
-                    status = "rejected"
-                conn.execute("UPDATE wiki_skill_trials SET report=?,active=? WHERE candidate_id=?",
-                             (json.dumps(report,ensure_ascii=False),int(status=="accepted"),candidate_id))
+                if not report or report["task_id"] != validation_task_id:
+                    raise Conflict("请先完成验证并核对本次报告")
+                fresh = wiki_skill.compare(conn,candidate,trial,validation_task_id)
+                if fresh != report or not fresh["eligible"]:
+                    raise Conflict("报告已变化或未满足生效条件，请核对验证结果")
+                conn.execute("UPDATE wiki_skill_trials SET active=0 WHERE candidate_id=?",
+                             (trial["baseline_id"],))
+                conn.execute("UPDATE wiki_skill_trials SET active=1 WHERE candidate_id=?", (candidate_id,))
         conn.execute(
             "UPDATE knowledge_candidates SET status=?,reviewed_by=?,review_comment=?,reviewed_at=? WHERE id=?",
             (status, reviewer, comment, _now(), candidate_id),
@@ -3526,7 +3023,6 @@ def review_candidate(candidate_id: str, action: str, reviewer: str, comment: str
 
 def candidate_promotion_payload(candidate_id: str, submitted_by: str = "") -> dict[str, Any]:
     """Return the payload the caller should submit to the existing resource API."""
-    ensure_schema()
     candidate = get_candidate(candidate_id)
     if candidate["status"] not in {"accepted", "promoted"}:
         raise KnowledgeError("candidate must be accepted before promotion")
@@ -3562,7 +3058,6 @@ FEEDBACK_SOURCES = {"human", "machine", "agent_self"}
 
 def list_receipts(project_id: str, *, stage_key: str = "", task_id: str = "",
                   limit: int = 100) -> list[dict[str, Any]]:
-    ensure_schema()
     sql = "SELECT * FROM retrieval_receipts WHERE project_id=?"
     params: list[Any] = [project_id]
     if stage_key:
@@ -3587,7 +3082,6 @@ def list_receipts(project_id: str, *, stage_key: str = "", task_id: str = "",
 
 
 def list_memory_gaps(project_id: str, *, stage_key: str = "", status: str = "open") -> list[dict[str, Any]]:
-    ensure_schema()
     sql = "SELECT * FROM memory_gaps WHERE project_id=?"
     params: list[Any] = [project_id]
     if stage_key:
@@ -3633,7 +3127,6 @@ def close_memory_gap(gap_id: str, *, status: str = "addressed", closed_by: list[
 
 
 def mark_pages_used(receipt_id: str, page_ids: list[str], *, project_id: str = "") -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM retrieval_receipts WHERE id=?", (receipt_id,)).fetchone()
@@ -3679,7 +3172,6 @@ def record_feedback(project_id: str, *, task_id: str, outcome: str, diagnosis: s
                     receipt_ids: list[str] | None = None, page_ids: list[str] | None = None,
                     source: str = "human") -> dict[str, Any]:
     """Bind a task outcome (machine/human) to the receipts that preceded it."""
-    ensure_schema()
     if source not in FEEDBACK_SOURCES:
         raise KnowledgeError(f"unknown feedback source: {source}")
     if outcome not in {"success", "failure", "partial"}:
@@ -3730,7 +3222,6 @@ def _bind_task_receipts(task: dict[str, Any]) -> dict[str, Any] | None:
 
 def list_feedback(project_id: str, *, task_id: str = "", source: str = "", feedback_id: str = "",
                   limit: int = 100) -> list[dict[str, Any]]:
-    ensure_schema()
     sql = ("SELECT f.*, (SELECT id FROM raw_sources WHERE feedback_id=f.id) AS raw_id "
            "FROM memory_feedback f WHERE project_id=?")
     params: list[Any] = [project_id]
@@ -3758,7 +3249,6 @@ def list_feedback(project_id: str, *, task_id: str = "", source: str = "", feedb
 
 def page_usage(project_id: str) -> list[dict[str, Any]]:
     """Per-page retrieved/used/success/failure counts (attribution, not causality)."""
-    ensure_schema()
     pages = {p["id"]: p for p in list_wiki_pages(project_id)}
     stats: dict[str, dict[str, Any]] = {}
 
@@ -3831,6 +3321,43 @@ def _count_by(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
 
 # ---------------- Retrieval as reasoning: read / follow / chains ----------------
 
+def _wiki_targets(body):
+    prose = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]*`", "", body, flags=re.S)
+    for name in re.findall(r"\[\[([^\[\]|#\n]+)(?:[|#][^\]\n]*)?\]\]", prose):
+        yield name.strip()
+
+
+def wiki_navigation(pages):
+    """Combine explicit edges and prose links within the provided visible catalog."""
+    names = {}
+    for key, page in pages.items():
+        path = page.get("path", "")
+        for name in (page["title"], page.get("topic_key"), path, path.removesuffix(".md"),
+                     path.split("/")[-1].removesuffix(".md"), *(page.get("aliases") or [])):
+            if name:
+                names.setdefault(name, set()).add(key)
+
+    def resolve(name):
+        name = name.strip().removeprefix("[[").removesuffix("]]")
+        if name in pages:
+            return name
+        hits = names.get(name, set())
+        return next(iter(hits)) if len(hits) == 1 else None
+
+    graph = {}
+    for key, page in pages.items():
+        edges = {kind: [hit for value in values if (hit := resolve(value)) and hit != key]
+                 for kind, values in (page.get("edges") or {}).items() if kind != "source"}
+        linked = {target for values in edges.values() for target in values}
+        for name in _wiki_targets(page["body"]):
+            hit = resolve(name)
+            if hit and hit != key and hit not in linked:
+                edges.setdefault("related", []).append(hit)
+                linked.add(hit)
+        graph[key] = edges
+    return graph
+
+
 def _page_ref_maps(project_id: str):
     pages = list_wiki_pages(project_id)
     by_id = {p["id"]: p for p in pages}
@@ -3864,15 +3391,15 @@ def _resolve_ref(ref: Any, by_id, by_title, by_path):
 def page_neighbors(project_id: str, page_id: str, *, edge_types: list[str] | None = None,
                    direction: str = "out") -> list[dict[str, Any]]:
     """Out-edges of a page, and/or in-edges (who points here)."""
-    ensure_schema()
     pages, by_id, by_title, by_path = _page_ref_maps(project_id)
     wanted = set(edge_types or ["extends", "supports", "related", "criticizes"])
     page = by_id.get(page_id)
     if not page:
         raise NotFound(f"page not found: {page_id}")
+    graph = wiki_navigation(by_id)
     out: list[dict[str, Any]] = []
     if direction in {"out", "both"}:
-        for edge, targets in (page.get("edges") or {}).items():
+        for edge, targets in graph[page_id].items():
             if edge not in wanted:
                 continue
             for target in targets:
@@ -3883,7 +3410,7 @@ def page_neighbors(project_id: str, page_id: str, *, edge_types: list[str] | Non
                                 "edge": edge, "direction": "out"})
     if direction in {"in", "both"}:
         for other in pages:
-            for edge, targets in (other.get("edges") or {}).items():
+            for edge, targets in graph[other["id"]].items():
                 if edge not in wanted:
                     continue
                 for target in targets:
@@ -3905,7 +3432,6 @@ def read_pages(project_id: str, page_ids: list[str], *, chain_id: str = "", hop:
                note: str = "", task_id: str = "", stage_key: str = "",
                actor: str = "", via_agent: str = "", record: bool = True) -> dict[str, Any]:
     """Batch read: page body + outgoing/incoming links as traversal affordances."""
-    ensure_schema()
     if task_id:
         task = get_task(task_id)
         if task["project_id"] != project_id:
@@ -3949,7 +3475,6 @@ def follow_links(project_id: str, page_id: str, *, edge_types: list[str] | None 
                  note: str = "", task_id: str = "", stage_key: str = "",
                  actor: str = "", via_agent: str = "", record: bool = True) -> dict[str, Any]:
     """Follow typed links from a page (bridge traversal)."""
-    ensure_schema()
     if task_id:
         task = get_task(task_id)
         if task["project_id"] != project_id:
@@ -3978,7 +3503,6 @@ def follow_links(project_id: str, page_id: str, *, edge_types: list[str] | None 
 
 def start_chain(project_id: str, *, question: str, task_id: str = "",
                 session_id: str = "", budget: int = 15) -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     if task_id:
         task = get_task(task_id)
@@ -4015,7 +3539,6 @@ def _chain_counts(chain_id: str) -> tuple[int, int]:
 
 def finish_chain(chain_id: str, *, decision: str = "sufficient", note: str = "") -> dict[str, Any]:
     """Close a reasoning chain; enforce 'read at least once before answering'."""
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM retrieval_chains WHERE id=?", (chain_id,)).fetchone()
@@ -4041,7 +3564,6 @@ def finish_chain(chain_id: str, *, decision: str = "sufficient", note: str = "")
 
 
 def list_chains(project_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         rows = [dict(r) for r in conn.execute(
@@ -4053,7 +3575,6 @@ def list_chains(project_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
 
 
 def chain_steps(chain_id: str) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         rows = [dict(r) for r in conn.execute(
@@ -4185,7 +3706,6 @@ def _error_entry(issue: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def error_book_list(project_id: str, *, status: str = "open") -> list[dict[str, Any]]:
-    ensure_schema()
     sql = "SELECT * FROM error_book WHERE project_id=?"
     params: list[Any] = [project_id]
     if status:
@@ -4224,7 +3744,6 @@ def _write_error_book_yaml(project_id: str) -> None:
 
 def error_book_scan(project_id: str, *, note: str = "") -> dict[str, Any]:
     """Discover -> attribute: map lint issues into persistent error-book entries."""
-    ensure_schema()
     result = lint(project_id)
     current: dict[str, dict[str, Any]] = {}
     for issue in result["issues"]:
@@ -4281,7 +3800,6 @@ def error_book_constraints(project_id: str) -> list[str]:
 
 def error_book_autofix(project_id: str) -> dict[str, Any]:
     """Layer 1 repair: deterministic fixes (dangling typed edges, index/log)."""
-    ensure_schema()
     actions: list[str] = []
     for entry in error_book_list(project_id):
         if not entry["auto_fixable"]:
@@ -4328,7 +3846,6 @@ def error_book_autofix(project_id: str) -> dict[str, Any]:
 
 def glossary_add(project_id: str, term: str, definition: str, *, owner: str = "",
                  source_page_id: str = "", actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     term = (term or "").strip()
     if not term:
@@ -4358,7 +3875,6 @@ def glossary_add(project_id: str, term: str, definition: str, *, owner: str = ""
 
 
 def glossary_list(project_id: str) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute(
@@ -4369,7 +3885,6 @@ def glossary_list(project_id: str) -> list[dict[str, Any]]:
 
 def question_add(project_id: str, question: str, *, context: str = "",
                  owner: str = "", actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     get_project(project_id)
     if not (question or "").strip():
         raise KnowledgeError("question is required")
@@ -4390,7 +3905,6 @@ def question_add(project_id: str, question: str, *, context: str = "",
 
 
 def list_questions(project_id: str, status: str = "open") -> list[dict[str, Any]]:
-    ensure_schema()
     sql, params = "SELECT * FROM team_questions WHERE project_id=?", [project_id]
     if status:
         sql += " AND status=?"
@@ -4405,7 +3919,6 @@ def list_questions(project_id: str, status: str = "open") -> list[dict[str, Any]
 
 def resolve_question(question_id: str, *, page_id: str = "", note: str = "",
                      actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM team_questions WHERE id=?", (question_id,)).fetchone()
@@ -4437,7 +3950,6 @@ def contested(project_id: str) -> list[dict[str, Any]]:
 
 
 def set_member_expertise(username: str, tags: list[str], *, actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     if actor and role_of(actor) != "admin" and actor != username:
         raise Forbidden("only admin or the member can change expertise")
     conn = _connect()
@@ -4475,7 +3987,6 @@ def directory(project_id: str) -> list[dict[str, Any]]:
 
 
 def team_home(project_id: str) -> dict[str, Any]:
-    ensure_schema()
     project = get_project(project_id)
     pages = list_wiki_pages(project_id)
     drafts = [p for p in pages if p["status"] == "draft"]
@@ -4553,7 +4064,6 @@ def handoff_packet(project_id: str) -> str:
 
 def create_template(name: str, *, kind: str = "base",
                     schema_docs: list[str] | None = None, actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     if not (name or "").strip():
         raise KnowledgeError("template name is required")
     config = {
@@ -4574,7 +4084,6 @@ def create_template(name: str, *, kind: str = "base",
 
 
 def get_template(template_id: str) -> dict[str, Any]:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM project_templates WHERE id=?", (template_id,)).fetchone()
@@ -4588,7 +4097,6 @@ def get_template(template_id: str) -> dict[str, Any]:
 
 
 def list_templates() -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         rows = [dict(r) for r in conn.execute(
@@ -4600,10 +4108,10 @@ def list_templates() -> list[dict[str, Any]]:
     return rows
 
 
+@atomic_write
 def create_project_from_template(template_id: str, name: str, owner: str, *, protected: bool = False,
                                  description: str = "", tier: str = "variant",
                                  actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     template = get_template(template_id)
     created = create_project(name, owner, description, protected=protected)
     project_id = created["project"]["id"]
@@ -4621,7 +4129,6 @@ def create_project_from_template(template_id: str, name: str, owner: str, *, pro
 
 
 def project_lineage(project_id: str) -> dict[str, Any] | None:
-    ensure_schema()
     conn = _connect()
     try:
         row = conn.execute("SELECT * FROM project_lineage WHERE project_id=?",
@@ -4637,7 +4144,6 @@ def sync_template(project_id: str, *, actor: str = "") -> dict[str, Any]:
     项目不再按阶段划分，模板里也就没有阶段定义可同步；现在只确认血缘还在，
     并把「无变化」如实报出来（保留入口，是为了已有调用方不 404）。
     """
-    ensure_schema()
     lineage = project_lineage(project_id)
     if not lineage:
         raise KnowledgeError("project has no template lineage")
@@ -4652,7 +4158,6 @@ def sync_template(project_id: str, *, actor: str = "") -> dict[str, Any]:
 
 def set_agent_overlay(project_id: str, agent: str, *, role: str = "", notes: str = "",
                       actor: str = "") -> dict[str, Any]:
-    ensure_schema()
     if actor and role_of(actor) != "admin":
         raise Forbidden("only admin can set agent overlays")
     agent = (agent or "").strip()
@@ -4679,7 +4184,6 @@ def set_agent_overlay(project_id: str, agent: str, *, role: str = "", notes: str
 
 
 def list_agent_overlays(project_id: str) -> list[dict[str, Any]]:
-    ensure_schema()
     conn = _connect()
     try:
         return [dict(r) for r in conn.execute(

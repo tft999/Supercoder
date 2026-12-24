@@ -21,9 +21,15 @@ def init_db():
             revoked     INTEGER NOT NULL DEFAULT 0
         );
         """)
-    import project_knowledge as pk
+    import knowledge_schema
+    import wiki_transaction
 
-    pk.ensure_schema()
+    with _cursor() as conn:
+        knowledge_schema.migrate(conn)
+        wiki_transaction.recover_if_pending(conn)
+    import library
+    with _cursor() as conn:
+        library.migrate(conn)
 
 
 def _now():
@@ -88,9 +94,8 @@ def verify_user_password(username: str, password: str) -> dict | None:
     if not username or not password:
         return None
     with _cursor() as conn:
-        _ensure_users_table(conn)
         row = conn.execute(
-            "SELECT salt, password_hash, role FROM users WHERE username=?", (username,)
+            "SELECT salt, password_hash, role FROM users WHERE username=? AND username NOT IN (SELECT username FROM disabled_accounts)", (username,)
         ).fetchone()
     if not row:
         return None
@@ -121,6 +126,10 @@ def issue_api_token(username: str, label: str = "dsh") -> dict:
     token = "dsh_" + secrets.token_urlsafe(32)
     token_id = "tok_" + uuid.uuid4().hex[:12]
     with _cursor() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM disabled_accounts WHERE username=?", (username,)).fetchone():
+            from fastapi import HTTPException
+            raise HTTPException(403, "账号已停用")
         conn.execute(
             "INSERT INTO api_tokens(id,username,token_hash,label,created_at,last_used_at,revoked)"
             " VALUES(?,?,?,?,?,?,0)",
@@ -147,7 +156,7 @@ def resolve_api_token(token: str) -> dict | None:
             "last_used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0)"
         )
         row = conn.execute(
-            "SELECT id, username FROM api_tokens WHERE token_hash=? AND revoked=0",
+            "SELECT id, username FROM api_tokens WHERE token_hash=? AND revoked=0 AND username NOT IN (SELECT username FROM disabled_accounts)",
             (_hash_api_token(token),),
         ).fetchone()
         if not row:

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supercoder · 一次 503 故障的交接</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172840;background:#f3f6fa;font:15px/1.65 "Microsoft YaHei",sans-serif}
+header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{background:#102139;color:white;padding:13px 5%}header b{font:700 20px system-ui}header small{color:#a9c2da}
+button{border:none;background:#2257cf;color:white;border-radius:9px;padding:12px 21px;cursor:pointer;font:600 15px "Microsoft YaHei",sans-serif}
+button:hover{filter:brightness(1.13)}button:disabled{opacity:.6;cursor:wait}header button{background:#263c55;font-size:13px;padding:9px 12px}
+main{max-width:1150px;margin:auto;padding:26px 24px}nav{justify-content:flex-start;gap:5px}
+nav button,.light{background:#e4ebf5;color:#495d76}nav button.on{background:#193659;color:white}
+h1{font-size:29px;margin:18px 0 3px}h2{font-size:19px;margin:0 0 12px}p{margin:9px 0 16px}
+small,footer,.muted{color:#576e85;font-size:13px}
+.grid{display:grid;grid-template-columns:1.57fr 1fr;gap:20px;margin:20px 0}
+section,aside{background:white;border:1px solid #dbe3ec;border-radius:16px;padding:24px;min-width:0}
+section{min-height:344px;display:flex;flex-direction:column}
+.actions{display:flex;align-items:center;gap:10px;margin-top:auto;padding-top:16px}
+.tag{color:#2155be;background:#eaf1ff;padding:4px 10px;border-radius:6px;font-size:13px}
+code,pre{font:14px/1.6 Consolas,monospace}pre{padding:16px 18px;border-radius:10px;background:#112339;color:#acf0db;white-space:pre-wrap;overflow-wrap:anywhere}
+.line{padding:10px 0;border-bottom:1px solid #e3eaf2}.good{color:#04775f}.bad{color:#ae490e}
+.note{background:#f0f5ff;border-radius:10px;padding:15px;margin:12px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{padding:5px;border-bottom:1px solid #e1e8f0}th{color:#5a6f87}
+#msg{color:#af461b}details{margin-top:12px}summary{color:#2458bf;cursor:pointer}
+@media(max-width:800px){.grid{grid-template-columns:1fr}header small{display:none}nav,.row,footer,.actions{flex-wrap:wrap}nav button{padding:10px}main{padding:14px}section{min-height:0}}
+</style>
+<header><b>Supercoder　<small>工程协作演示　 /　共享 HTTP 客户端</small></b><button onclick="post('reset')">↻　重新演示</button></header>
+<main><div id="view"></div><div id="msg" role="status"></div>
+<footer><span>本机隔离环境 · 预设任务与提案 · 实时 HTTP 测试和平台审批</span><span>演示专用界面，三个账号由服务端切换</span></footer></main>
+<script>
+let s,role=0
+const view=document.querySelector('#view'),msg=document.querySelector('#msg')
+const roles=['研发员工','项目负责人','平台管理员']
+const button=(a,t,c='')=>'<button class="'+c+'" onclick="post(\''+a+'\')">'+t+'</button>'
+const go=(i,t)=>'<button onclick="show('+i+')">'+t+' →</button>'
+const tests=r=>r.tests.map(x=>'<div class="row line"><span>'+x.name+'</span><code>'+x.codes.join(' → ')+'</code>'+mark(x.ok)+'</div>').join('')
+const mark=x=>x?'<b class="good">通过</b>':'<b class="bad">失败</b>'
+const next=()=>[0,0,1,2,s.approved?0:1,0][s.step]
+function show(i){
+ role=i
+ const n=s.step, ready=n>=4&&s.approved
+ let title,sub,body,side,actions=''
+ if(i===0){
+ title=ready?'新站点接入，复验共享策略':'排查新闻正文采集失败'
+ sub='dev　 /　内容采集服务　 /　我的工程任务'
+ body='<h2>'+(ready?'验收任务　#248':'故障单　#241')+'</h2>'+
+ (ready?'新站点使用 308 跳转。请验证正文能恢复，同时检查监控和失效链接。':'新闻页面偶发 503，采集任务随即中断。请复现故障，保留监控返回的原始状态，避免重试 404。')
+ if(n===0) actions=button('run','使用已绑定的 Skill 复现故障')
+ if(n>0) body+=tests(s.before)
+ if(n===1){
+ body+='<p>首个请求收到 503 后就停止了。建议只为正文请求增加一次重试。</p>'
+ actions=button('share','提交证据给项目负责人 →')}
+ if(n===2||n===3) actions=go(next(),'查看当前处理人')
+ if(n===4&&!ready) body+='<p>本次提案已退回，项目继续使用 v1。</p>'
+ if(n===4&&ready) actions=button('verify','用 v2 运行新任务')
+ if(n===5){
+ body+=tests(s.after)
+ actions=button('reset','重新演示','light')}
+ side='<h2>已绑定的 Skill</h2><span class="tag">HTTP 客户端策略　'+(ready?'v2':'v1')+'</span><p>来自监控项目的共享策略，项目负责人已启用。</p>'+
+ (ready?'<p class="good">管理员已发布更新。新任务无需重新安装。</p>':'<pre>monitor.follow = false</pre>')+
+ (n>0?'<details><summary>查看任务 ID 和实际加载的策略</summary>'+[s.before,s.after].filter(Boolean).map(r=>'<pre>'+r.id+'\n'+r.body+'</pre>').join('')+'</details>':'<small>运行后，任务会记录本次调用的版本和测试输出。</small>')
+ }else if(i===1){
+ title='确认项目经验，决定是否共享'
+ sub='bob　 /　内容采集服务　 /　项目 Wiki 待办'
+ body=n<2?'<h2>暂无待确认记录</h2>员工提交后，项目负责人可查看本次任务的原始证据。':
+ '<h2>项目 Wiki　 /　正文请求的重试边界</h2><div class="note">'+s.rule+'</div><b>关联的项目 Raw</b>'+tests(s.before)+'<small>任务 '+s.before.id+' · 策略快照与测试记录</small>'
+ side='<h2>共享范围</h2><p>项目保留任务细节。提交市场时，分享规则摘要和验证结果。</p><p>本次测试记录标注了实际调用的 Skill 和版本。其他任务不能仅凭同属一个项目就算作使用证据。</p>'
+ if(n<2) actions=go(0,'返回员工')
+ if(n===2) actions=button('submit','确认 Wiki，验证并提交市场 →')
+ if(n>=3) body+='<p class="good">项目 Wiki 已写入 · '+(n===3?'等待平台审批':s.approved?'已发布':'已退回')+'</p>'
+ if(n===3) actions=go(2,'进入审批台')
+ if(n>=4&&!s.approved){side+='<div class="note">'+s.reason+'</div>';actions=button('reset','重新演示')}
+ }else{
+ title='审核 HTTP 客户端策略 v2'
+ sub='admin　 /　Skill 市场　 /　版本审核'
+ body='<h2>待审核　0</h2>项目负责人提交后，验证报告会出现在这里。'
+ side='<h2>审批依据</h2>检查新增收益、已有能力是否退化，以及未解决的问题。'
+ if(n<3) actions=go(next(),'返回当前任务')
+ else{
+ const count=k=>s.cases.filter(x=>x[k]).length
+ body='<div class="row"><h2>固定回归集　'+count('baseline')+' / 6 → '+count('candidate')+' / 6</h2><span class="tag">'+(n===3?'待审核':s.approved?'已发布':'已退回')+'</span></div><table><tr><th>测试场景</th><th>v1</th><th>v2</th></tr>'+
+ s.cases.map((x,j)=>'<tr><td>'+['监控 · 保留 301','监控 · 保留 503','正文 · 503 后跳转','正文 · 404 不重试','归档 · 307 续传','归档 · 直接下载'][j]+'</td><td>'+mark(x.baseline)+'</td><td>'+mark(x.candidate)+'</td></tr>').join('')+'</table>'
+ side='<h2>本次变更</h2>'+s.rule+'<pre>+ article.retry = [503]</pre><b class="bad">仍有一项失败</b><p>归档续传在两个版本中都失败。本次只修复正文请求，续传需要单独处理。</p><small>'+(s.eligible?'通过平台发布门槛':'未通过发布门槛')+'</small>'
+ if(n===3) actions=(s.eligible?button('approve','批准并发布 v2'):'')+button('reject','退回补充影响分析','light')
+ else {side+='<div class="note">'+s.reason+'</div>';actions=go(next(),s.approved?'回到员工工作区':'查看负责人反馈')}
+ }}
+ view.innerHTML='<div class="row"><nav>'+roles.map((r,j)=>'<button class="'+(i===j?'on':'')+'" onclick="show('+j+')">'+r+'</button>').join('')+'</nav><small>'+['01　故障复现','02　提交证据','03　项目确认','04　平台审批',s.approved?'05　已发布':'已退回','06　新任务复验'][n]+'</small></div><h1>'+title+'</h1><div class="muted">'+sub+'</div><div class="grid"><section><div>'+body+'</div><div class="actions">'+actions+'</div></section><aside>'+side+'</aside></div>'
+}
+async function post(a){
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ msg.textContent=a==='submit'?'正在写入项目 Wiki，并运行独立回归测试，请稍候…':'正在处理…'
+ try{
+ const r=await fetch(a?'/'+a:'/state',a?{method:'POST',headers:{'X-Session':s.session}}:{})
+ if(!r.ok)throw Error()
+ s=await r.json()
+ document.querySelector('header button').disabled=false
+ show(['approve','reject'].includes(a)?2:next())
+ msg.textContent=''
+ }catch{msg.textContent='操作未完成，请刷新查看当前进度，或重新演示。';document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+post()
+</script></html>

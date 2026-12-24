@@ -56,7 +56,6 @@ async def object_refs(request: Request):
 def guard(request: Request, refs: dict = Depends(object_refs)):
     user = request.state.username = identity(request)
     request.state.member = ""
-    pk.ensure_schema()
     pid = request.path_params.get("project_id")
     with closing(pk._connect()) as c:
         for key, table in OBJECTS.items():
@@ -82,6 +81,10 @@ def guard(request: Request, refs: dict = Depends(object_refs)):
                     if row and row[0] != pid:
                         raise HTTPException(404, "引用不属于当前项目")
             request.state.member = membership(c, pid, user)
+            if request.state.member == "member":
+                for tid in (request.path_params.get("task_id"), refs.get("task_id")):
+                    if isinstance(tid,str) and tid and c.execute("SELECT 1 FROM project_tasks WHERE id=? AND owner<>?",(tid,user)).fetchone():
+                        raise HTTPException(403,"仅限本人工作记录")
             if request.state.member and request.query_params.get("viewer") not in ("", None, user):
                 raise HTTPException(403, "身份不匹配")
 
@@ -89,10 +92,10 @@ def guard(request: Request, refs: dict = Depends(object_refs)):
 def visible_projects(user):
     with closing(pk._connect()) as c:
         return [dict(r) for r in c.execute("""
-            SELECT * FROM projects p WHERE NOT EXISTS
+            SELECT p.*,(SELECT role FROM share_members WHERE project_id=p.id AND username=?) AS my_role FROM projects p WHERE NOT EXISTS
               (SELECT 1 FROM share_members WHERE project_id=p.id)
             OR EXISTS (SELECT 1 FROM share_members WHERE project_id=p.id AND username=?)
-            ORDER BY created_at DESC""", (user,))]
+            ORDER BY created_at DESC""", (user,user))]
 
 
 def require(request, *roles):

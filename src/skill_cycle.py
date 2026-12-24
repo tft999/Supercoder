@@ -199,7 +199,7 @@ def reserves(pid):
     result=[]
     for c in pk.list_candidates(pid):
         t=c.get("trial")
-        if not t or not (t["report"] or {}).get("neutral"):
+        if c["status"] != "rejected" or not t or not (t["report"] or {}).get("neutral"):
             continue
         with closing(pk._connect()) as con:
             try:

@@ -1,0 +1,164 @@
+.ops {
+  max-width: 1020px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.ops h1 {
+  font-size: 25px;
+  letter-spacing: -0.5px;
+}
+.op-card,
+.op-stats {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: white;
+  margin: 14px 0;
+  padding: 18px 22px;
+}
+.op-card p {
+  margin: 6px 0;
+  color: #475970;
+  white-space: pre-wrap;
+}
+.op-card h3 {
+  margin: 0 0 8px;
+}
+.op-card .line,
+.op-card.line,
+.op-row,
+.op-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.op-row {
+  margin: 10px 0;
+}
+.op-row input,
+.op-feedback input {
+  flex: 1;
+  min-width: 170px;
+}
+.op-feedback {
+  margin: 8px 0;
+  color: #476288;
+  font-size: 13px;
+}
+.op-feedback button {
+  padding: 5px 9px;
+}
+.op-feedback button:not(.solid) {
+  color: #4b6484;
+}
+.op-trace {
+  border-left: 3px solid #d5e6fc;
+  padding: 6px 14px;
+  margin: 9px 0;
+}
+.op-pill {
+  border-radius: 20px;
+  color: #875300;
+  background: #fff4da;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.op-pill.closed {
+  color: #15705d;
+  background: #e0f5ed;
+}
+.op-pill.working,
+.op-pill.verify {
+  color: #2255c9;
+  background: #edf4ff;
+}
+.op-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 14px;
+}
+.op-stats strong {
+  display: block;
+  font-size: 24px;
+}
+.ops select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin: 6px 10px;
+}
+.op-card svg {
+  vertical-align: middle;
+}
+.ops fieldset {
+  min-width: 0;
+}
+.op-card small {
+  overflow-wrap: anywhere;
+}
+.op-card input[type="checkbox"] {
+  width: auto;
+}
+.op-more {
+  color: #4e6179;
+}
+.op-more summary {
+  cursor: pointer;
+  padding: 8px 12px;
+}
+.op-more a {
+  padding-left: 24px;
+}
+.op-refresh {
+  height: 3px;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 5;
+  background: linear-gradient(90deg, #3575e7, #a3c8ff);
+}
+.op-signal {
+  font-size: 13px;
+  color: #2454b8;
+}
+.op-card .line,
+.op-card.line {
+  justify-content: space-between;
+}
+@media (max-width: 700px) {
+  .op-card,
+  .op-stats {
+    padding: 13px;
+  }
+  .ops h1 {
+    font-size: 21px;
+  }
+  .op-row button {
+    padding: 7px;
+  }
+  .op-more a {
+    padding-left: 8px;
+  }
+  .op-card input {
+    max-width: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .op-card,
+  main > fieldset {
+    animation: op-enter 0.14s ease-out;
+  }
+  button,
+  a {
+    transition:
+      background-color 0.14s,
+      color 0.14s;
+  }
+  @keyframes op-enter {
+    from {
+      opacity: 0.7;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

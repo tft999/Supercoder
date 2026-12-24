@@ -1,0 +1,98 @@
+.frame > .dn-sidebar {
+  padding: 0;
+}
+.dn-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 23px 15px 12px;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.dn-content .brand {
+  font-size: 20px;
+  margin: 0 9px 22px;
+}
+.dn-content a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #43546d;
+  padding: 9px 13px;
+  margin-bottom: 3px;
+  border-radius: 9px;
+  font-weight: 500;
+  line-height: 1.55;
+  min-height: 42px;
+}
+.dn-content a:hover {
+  background: #f3f6fb;
+}
+.dn-content a[aria-current] {
+  background: #eaf1ff;
+  color: #204fc0;
+  font-weight: 650;
+}
+.dn-content a b {
+  margin-left: auto;
+  background: #edf2fa;
+  color: #385285;
+  padding: 0 7px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.dn-content .avatar {
+  min-width: 22px;
+  font-size: 12px;
+}
+.dn-label {
+  font-size: 12px;
+  color: #667990;
+  margin: 18px 13px 7px;
+}
+.dn-base {
+  margin-top: auto;
+  padding-top: 22px;
+}
+.dn-base a {
+  background: #f4f7fc;
+  justify-content: space-between;
+}
+.dn-base small {
+  display: block;
+  font-size: 12px;
+}
+.dn-base .line {
+  padding-left: 13px;
+  margin-top: 8px;
+}
+.dn-bar {
+  background: white;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.dn-bar .brand {
+  margin: 0;
+}
+.dn-drawer {
+  padding: 0;
+  margin: 0;
+  width: min(310px, 90vw);
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  color: inherit;
+  background: white;
+}
+.dn-drawer::backdrop {
+  background: rgb(15 31 56 / 38%);
+}
+.dn-drawer .brand {
+  margin-bottom: 8px;
+}
+body:has(.dn-drawer[open]) {
+  overflow: hidden;
+}
+.frame:has(.rd-layout.focus) > .dn-bar {
+  display: none;
+}

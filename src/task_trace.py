@@ -66,7 +66,19 @@ def append(project_id, task_id, actor, run_id, seq, kind, content, exit_code=Non
         raise pk.Conflict("任务已结束，证据清单已冻结")
     if skill_id or (kind == "test" and run_id.startswith("cand_") and task["knowledge_mode"] in ("skills","auto")):
         import wiki_skill
-        pin = next((s for s in wiki_skill.available(conn, project_id, task_id)
+        # A final regression can exercise a method applied earlier in this task.
+        # Search hits and fetched but unapplied skills do not qualify.
+        historical = False
+        if skill_id and phase == "regression" and task["knowledge_mode"] == "auto":
+            historical = any(
+                decision.get("action") == "apply"
+                and any(item["id"] == skill_id for item in decision["selected"])
+                for (raw,) in conn.execute(
+                    "SELECT decision FROM skill_boundaries WHERE task_id=?", (task_id,)
+                )
+                for decision in [json.loads(raw)]
+            )
+        pin = next((s for s in wiki_skill.available(conn, project_id, task_id, history=historical)
                     if s["candidate_id"] == (skill_id or run_id)), None)
         if not pin or (skill_digest or tool) != pin["digest"] or not content.strip():
             raise pk.Conflict("测试事件与任务固定的技能版本或摘要不一致")
@@ -88,17 +100,26 @@ def append(project_id, task_id, actor, run_id, seq, kind, content, exit_code=Non
     return dict(raw_id=raw["id"], duplicate=False)
 
 
-def acceptance(events):
+def final_checks(events):
     """Only checks following the last declared patch can attest to that patch."""
     patch = None
-    results = {}
+    checks = {}
+    baseline = {}
     for e in events:
+        if e.get("phase") == "baseline":
+            baseline.setdefault(e["check"], e["exit_code"])
         if e["kind"] == "patch":
             patch = e
-            results.clear()
+            checks.clear()
         elif (patch and e.get("phase") in ("final","regression")
-              and patch.get("patch_digest") == e["patch_digest"]):
-            results[e["check"]] = e["exit_code"]
+              and patch.get("patch_digest") and patch["patch_digest"] == e.get("patch_digest")):
+            checks[e["check"]] = (e, baseline.get(e["check"]))
+    return patch, checks
+
+
+def acceptance(events):
+    patch, checks = final_checks(events)
+    results = {name: e["exit_code"] for name, (e, _) in checks.items()}
     required = (patch or {}).get("required_checks", [])
     missing = sorted(set(required) - results.keys())
     status = ("unverified" if not required or missing else
@@ -152,13 +173,23 @@ def snapshot(conn, task):
                 verification=final["status"] if any("patch_digest" in e for e in events) else historical)
 
 
+def read_task(conn, project_id, task_id):
+    task = conn.execute("SELECT * FROM project_tasks WHERE id=? AND project_id=?",
+                        (task_id, project_id)).fetchone()
+    if not task:
+        raise pk.NotFound("任务不属于当前项目")
+    return task
+
+
+def read_trace(conn, task):
+    row = conn.execute("SELECT status,packet FROM task_consolidations WHERE task_id=?",
+                       (task["id"],)).fetchone()
+    if row:
+        return dict(status=row["status"], **json.loads(row["packet"]))
+    return dict(status="legacy" if task["status"] == "done" else "collecting",
+                **snapshot(conn, task))
+
+
 def get(project_id, task_id):
-    pk.ensure_schema()
     with closing(pk._connect()) as conn:
-        task = pk.get_task(task_id)
-        if task["project_id"] != project_id:
-            raise pk.NotFound("任务不属于当前项目")
-        row = conn.execute("SELECT * FROM task_consolidations WHERE task_id=?", (task_id,)).fetchone()
-        if row:
-            return dict(status=row["status"], **json.loads(row["packet"]))
-        return dict(status="legacy" if task["status"] == "done" else "collecting", **snapshot(conn, task))
+        return read_trace(conn, read_task(conn, project_id, task_id))

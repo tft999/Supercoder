@@ -1,11 +1,21 @@
 {
   "name": "@local/dsh-team-project",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
     }
+  },
+  "main": "./knowledge.mjs",
+  "exports": {
+    ".": "./knowledge.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
   }
 }

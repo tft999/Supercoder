@@ -87,9 +87,11 @@ def verify(packet,op,after):
                for p in packet["pages"].values()):
             raise pk.KnowledgeError("已有相同标题或正文，请改用 update 或 skip")
     if op.op=="update":
-        if not op.edits:
-            raise pk.KnowledgeError("持续维护必须使用 edits 局部修改，保留旧证据和反例")
+        if not op.edits and not op.rewrite:
+            raise pk.KnowledgeError("使用 edits 局部修改，或明确指定 rewrite=true 整合全文，保留反例")
         old=packet["pages"][op.page_id]["body"]
+        if op.rewrite and after.strip()==old.strip():
+            raise pk.KnowledgeError("修订未改变正文")
         if sum(len(e.anchor) for e in op.edits if e.action=="replace")>len(old)*.5:
             raise pk.KnowledgeError("替换范围过大，请局部修订并保留历史依据")
         if any(line.strip() and "反例" in line and line.strip() not in after

@@ -1,0 +1,154 @@
+.shell aside {
+  overflow-y: auto;
+  gap: 3px;
+}
+.shell aside button {
+  padding: 8px 12px;
+}
+.shell .caption {
+  margin: 12px 12px 5px;
+  letter-spacing: 0.06em;
+}
+.shell .brand {
+  margin-bottom: 12px;
+}
+.shell header strong {
+  color: #334463;
+}
+.spaceSplit {
+  display: grid;
+  grid-template-columns: minmax(240px, 35%) minmax(0, 1fr);
+  gap: 18px;
+}
+.spaceSplit > div {
+  min-width: 0;
+}
+.spaceCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 18px;
+}
+.spaceCards a {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.spaceCards a:hover {
+  border-color: #9fbaff;
+  box-shadow: 0 6px 20px #152f650c;
+}
+.spaceCards .heading svg {
+  color: #2460cc;
+  background: #edf4ff;
+  border-radius: 11px;
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+}
+.spaceCards h2 {
+  color: #182e50;
+  margin-bottom: 2px;
+}
+.spaceCards p {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.spaceCards .row {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-bottom: 0;
+}
+.spaceTabs,
+.evidenceLinks,
+.shareCheck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+.spaceTabs {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.spaceTabs button.active {
+  background: #e2ebff;
+}
+.evidenceLinks a,
+.evidenceLinks button {
+  color: var(--blue);
+  font-size: 13px;
+  background: #f0f5ff;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+input.spaceSearch {
+  width: min(47%, 310px);
+}
+.rawList {
+  align-self: start;
+  max-height: 78vh;
+  overflow: auto;
+}
+.rawPick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.rawPick button {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.rawPick small,
+.spaceSplit small {
+  display: block;
+}
+.rawPick input,
+.shareCheck input {
+  width: 16px;
+  flex: none;
+  accent-color: var(--blue);
+}
+.spaceSplit select,
+.spaceSplit textarea {
+  width: 100%;
+  max-width: 100%;
+}
+.spaceSplit pre {
+  max-height: 490px;
+  overflow: auto;
+}
+@media (max-width: 800px) {
+  .spaceSplit {
+    display: block;
+  }
+  .rawList {
+    max-height: 330px;
+  }
+  .spaceTabs {
+    gap: 3px;
+  }
+  .spaceTabs button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+  .shell aside {
+    max-width: 100vw;
+  }
+  .shell header strong {
+    font-size: 12px;
+  }
+  .shell h1 {
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,53 @@
+@media (min-width: 761px) {
+  .task-summary {
+    margin: 18px 0;
+  }
+  .task-summary h2 {
+    font-size: 22px;
+  }
+  .task-summary dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #f7f9fc;
+  }
+  .task-summary dl div {
+    padding: 14px 20px;
+  }
+  .task-summary dl div + div {
+    border-left: 1px solid var(--line);
+  }
+  .task-summary dt {
+    font-size: 13px;
+    color: #53657f;
+  }
+  .task-summary dd {
+    font-size: 18px;
+    font-weight: 650;
+  }
+  .task-summary dd:is([data-state="passed"], [data-state="applied"]) {
+    color: #08745a;
+  }
+  .task-summary dd:is([data-state="failed"], [data-state="rejected"]) {
+    color: #ad3a31;
+  }
+  .task-summary nav,
+  .task-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0;
+  }
+  .task-summary nav button {
+    color: #2455bb;
+  }
+  .task-filter select {
+    width: auto;
+    max-width: 42%;
+  }
+  .task-filter small {
+    margin: 0;
+  }
+}

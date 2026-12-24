@@ -1,0 +1,164 @@
+{
+  "mode": "offline fixture",
+  "repeat": 1,
+  "worker_sha256": "1401e0847e474621073634260139e0059e1134cbd54c8207f97094c6c0b28ef7",
+  "runs": [
+    {
+      "group": "C",
+      "iteration": 1,
+      "sources": [],
+      "input_sha256": "823b53ea8341f3302b082fbb2b82a7a51b72c4ee0687c7d0ebe262316ee7fa36",
+      "passed": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "total": 6,
+      "missed": [],
+      "false_positive": [],
+      "seconds": 0.0644,
+      "result": {
+        "quantities": {
+          "C01": 50,
+          "C02": 0,
+          "C03": 0,
+          "C04": 0,
+          "C05": 68,
+          "C06": 0
+        },
+        "alerts": [
+          "C03",
+          "C06"
+        ],
+        "conflicts": [],
+        "tokens": 0,
+        "corrections": 0
+      }
+    },
+    {
+      "group": "C+A",
+      "iteration": 1,
+      "sources": [
+        "A/r1"
+      ],
+      "input_sha256": "6163376b09f0417b172b11e672933f73bc0a9b1dab5fa26934c9505347f8ea97",
+      "passed": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "total": 6,
+      "missed": [],
+      "false_positive": [],
+      "seconds": 0.0588,
+      "result": {
+        "quantities": {
+          "C01": 50,
+          "C02": 0,
+          "C03": 0,
+          "C04": 0,
+          "C05": 68,
+          "C06": 0
+        },
+        "alerts": [
+          "C03",
+          "C06"
+        ],
+        "conflicts": [
+          "A/r1"
+        ],
+        "tokens": 0,
+        "corrections": 0
+      }
+    },
+    {
+      "group": "C+A+B",
+      "iteration": 1,
+      "sources": [
+        "A/r1",
+        "B/r2"
+      ],
+      "input_sha256": "01bacfb0a4e2394fb90405bccd98919e477c05b14e5f628e7128f56eda563170",
+      "passed": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "total": 6,
+      "missed": [],
+      "false_positive": [],
+      "seconds": 0.0593,
+      "result": {
+        "quantities": {
+          "C01": 50,
+          "C02": 0,
+          "C03": 0,
+          "C04": 0,
+          "C05": 68,
+          "C06": 0
+        },
+        "alerts": [
+          "C03",
+          "C06"
+        ],
+        "conflicts": [
+          "A/r1",
+          "B/r2"
+        ],
+        "tokens": 0,
+        "corrections": 0
+      }
+    },
+    {
+      "group": "C+A+B+S2/v2",
+      "iteration": 1,
+      "sources": [
+        "A/r1",
+        "B/r2",
+        "S2/v2"
+      ],
+      "input_sha256": "296bb33d0985355a37a8cb3663b9065d884c478399dc05c2c2a667b08d6571f3",
+      "passed": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "total": 6,
+      "missed": [],
+      "false_positive": [],
+      "seconds": 0.0597,
+      "result": {
+        "quantities": {
+          "C01": 50,
+          "C02": 0,
+          "C03": 0,
+          "C04": 0,
+          "C05": 68,
+          "C06": 0
+        },
+        "alerts": [
+          "C03",
+          "C06"
+        ],
+        "conflicts": [
+          "A/r1",
+          "B/r2"
+        ],
+        "tokens": 0,
+        "corrections": 0
+      }
+    }
+  ]
+}

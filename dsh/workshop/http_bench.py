@@ -115,7 +115,33 @@ def execute(body, spec):
     return int(not passed),dict(role=role,local_bytes=offset,requests=trace,
                                 received=sum(x["bytes"] for x in trace),passed=passed)
 
+def scenarios(body, fixed, limit):
+    """Build role-specific loopback variations without using the held-out inputs."""
+    rules = policy(body)
+    roles = list(rules) or ["monitor", "article", "download"]
+    reserved = set(WORK.values()) | set(HOLDOUT.values()) | set(GROWTH_HOLDOUT.values()) | set(GROWTH.values())
+    reserved.update(spec for group in CHECKS.values() for spec in group.values())
+    names = []
+    for i in range(20):
+        for role in roles:
+            redirect = (303,307,301,302,308)[i % 5]
+            busy = int((role == "monitor" and i >= 5) or (role == "article" and i < 5))
+            offset = 1 + (i * 7) % (len(DATA)-1) if role == "download" else 0
+            name = f"scenario-{role}-{redirect}-{busy}-{offset}"
+            if (role,redirect,busy,offset) not in reserved and name not in fixed and name not in names:
+                names.append(name)
+                if len(names) == limit:
+                    return names
+    return names
+
+
 def evaluate(body, case):
+    if case.startswith("scenario-"):
+        _,role,redirect,busy,offset = case.split("-")
+        if (role not in ("monitor","article","download") or int(redirect) not in (301,302,303,307,308)
+                or busy not in ("0","1") or not 0 <= int(offset) < len(DATA)):
+            raise ValueError("无效的动态场景")
+        return execute(body,(role,int(redirect),int(busy),int(offset)))
     specs = {k:v for group in CHECKS.values() for k,v in group.items()}
     specs.update(GROWTH)
     if case not in specs:

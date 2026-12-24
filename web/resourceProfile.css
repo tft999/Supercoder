@@ -1,0 +1,172 @@
+@media (min-width: 761px) {
+  .rm-sheet:has(.rp) {
+    width: min(780px, 92vw);
+    padding: 16px 26px;
+  }
+  .rd-directory > .rp {
+    background: white;
+    border: 1px solid var(--line);
+    padding: 28px;
+    border-radius: 16px;
+    margin-top: 22px;
+  }
+  .rp {
+    color: #1b3453;
+    overflow-wrap: anywhere;
+  }
+  .rm .rm-sheet:has(.rp) > .line h3 {
+    margin: 4px 0;
+  }
+  .rm .rp h2 {
+    margin: 2px 0;
+  }
+  .rp .rp-row,
+  .rp-title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .rp .rp-row {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .rp-title {
+    flex: 1;
+    min-width: 220px;
+  }
+  .rm .rp .rp-title > svg {
+    padding: 12px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: #eaf1ff;
+    color: #2558cf;
+  }
+  .rp h2 {
+    font-size: 21px;
+    line-height: 1.4;
+    margin: 3px 0 0;
+  }
+  .rp .rp-environment h3 {
+    font-size: 16px;
+    margin: 0;
+  }
+  .rp a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .rp a.solid {
+    border-radius: 9px;
+    padding: 9px 14px;
+  }
+  .rp a svg {
+    width: 16px;
+  }
+  .rp > p {
+    color: #526984;
+    margin: 16px 0;
+  }
+  .rp dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 14px 0;
+    border-block: 1px solid var(--line);
+    padding: 12px 0;
+  }
+  .rp dl div + div {
+    border-left: 1px solid var(--line);
+    padding-left: 16px;
+  }
+  .rp dl div {
+    padding-right: 10px;
+  }
+  .rp dt,
+  .rp small {
+    color: #60728b;
+    font-size: 13px;
+  }
+  .rp dd {
+    margin: 4px 0 0;
+    font-weight: 600;
+  }
+  .rp-environment {
+    background: #f1f6ff;
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+  }
+  .rp-environment > .rp-row:first-child {
+    margin-bottom: 14px;
+  }
+  .rp-environment select {
+    width: auto;
+    max-width: 55%;
+    background: white;
+    margin: 0;
+  }
+  .rp-environment > a {
+    display: flex;
+    width: fit-content;
+    font-size: 13px;
+    margin-top: 12px;
+  }
+  .rp-deps {
+    font-size: 13px;
+    display: grid;
+    gap: 4px;
+    margin-top: 10px;
+    color: #45638a;
+  }
+  .rp-confirm,
+  .rp-note {
+    padding: 14px;
+    background: #fff7e6;
+    border-radius: 10px;
+    margin-top: 12px;
+  }
+  .rp-note {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .rp-confirm p {
+    margin: 5px 0;
+  }
+  .rp-confirm .rp-row {
+    justify-content: flex-end;
+  }
+  .rp-history {
+    padding: 10px 0;
+    margin: 0 0 12px;
+  }
+  .rp-history summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .rp-history .rp-row {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .rp-history code {
+    font-size: 12px;
+    color: #586c87;
+  }
+  .rp-scope {
+    margin-right: auto;
+    color: #506b91;
+  }
+  .rm-grid .rp-kind {
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 12px;
+    color: #175f58;
+    background: #e2f5ef;
+  }
+  .rm-card .rm-actions {
+    min-height: 39px;
+  }
+  .rm-card .rm-actions small {
+    max-width: 65%;
+  }
+}

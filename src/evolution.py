@@ -19,6 +19,8 @@ def _next(item):
             return ("published" if latest["active"] else "inactive", None)
         if latest["status"] == "rejected":
             return "rejected", "revise_or_stop"
+        if latest["status"] == "reviewing" and latest["after"] is not None:
+            return "awaiting_review", "review_skill"
         if latest["run_status"] == "open":
             return "validating", "inspect_run"
         if latest["run_status"] == "done":
@@ -58,7 +60,6 @@ def _observations(packet):
 
 
 def queue(pid):
-    pk.ensure_schema()
     with closing(pk._connect()) as con:
         con.execute("BEGIN")
         return _read(con, pid)
@@ -93,6 +94,7 @@ def _read(con, pid):
         if r["task_id"] in items:
             items[r["task_id"]]["deferred"] = dict(r)
     origins = {}
+    submitted = {row[0] for row in con.execute("SELECT candidate_id FROM market_submissions WHERE project_id=? AND state='pending'",(pid,))}
     for r in con.execute("""SELECT o.parent,c.id,c.status,v.active,v.report,v.snapshot,
             t.id AS validation_id,t.status AS run_status,t.outcome AS run_outcome
         FROM skill_origins o JOIN knowledge_candidates c ON c.id=o.candidate_id
@@ -119,7 +121,13 @@ def _read(con, pid):
     for item in items.values():
         for obs in item["observations"]:
             obs["origin_task"] = origins.get(obs["candidate_id"])
-        item["state"], item["next_action"] = _next(item)
+        for candidate in item["candidates"]:
+            candidate["state"],candidate["next_action"]=(
+                ("market_pending",None) if candidate["id"] in submitted else _next({"candidates":[candidate]})
+            )
+        pending=[c for c in item["candidates"] if c["status"] in ("reviewing","proposed")]
+        current=next((c for c in reversed(pending) if c["id"] not in submitted),pending[-1] if pending else None)
+        item["state"],item["next_action"]=(current["state"],current["next_action"]) if current else _next(item)
     return list(items.values())
 
 

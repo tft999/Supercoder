@@ -1,0 +1,105 @@
+.activity,
+.compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.job,
+.proposal,
+.hit {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  padding: 16px 20px;
+  min-width: 0;
+}
+.job {
+  background: linear-gradient(115deg, #fff, #f1f6ff);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+.job svg {
+  color: var(--blue);
+}
+.job button {
+  padding: 3px 0;
+  margin-left: auto;
+  font-size: 13px;
+}
+.state {
+  color: #85561b;
+  background: #fff2d6;
+  border-radius: 20px;
+  font-size: 12px;
+  padding: 1px 9px;
+}
+.state.done {
+  background: #dff6ed;
+  color: #126750;
+}
+.state.failed,
+.issue {
+  background: #fff2ec;
+  color: #ac441c;
+  padding: 4px 9px;
+}
+.proposal,
+.hit {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.proposal summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #204798;
+}
+.compare textarea,
+.compare pre {
+  white-space: pre-wrap;
+  width: 100%;
+  min-height: 180px;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.proposal blockquote {
+  border-left: 3px solid #bbcdec;
+  margin: 10px 0;
+  padding-left: 14px;
+}
+.hit > a {
+  font-size: 16px;
+}
+.hit p {
+  color: #35465a;
+  white-space: pre-wrap;
+  max-height: 14em;
+  overflow: auto;
+}
+.hit .chip {
+  font-size: 12px;
+}
+.hit details {
+  margin: 8px 0;
+  color: #536a87;
+  cursor: pointer;
+}
+.reviewLink {
+  display: inline-block;
+  padding: 7px 12px;
+  background: #e5eeff;
+  border-radius: 8px;
+}
+.finder button {
+  margin-left: auto;
+}
+.finder input {
+  min-width: 0;
+}
+
+.hit > a {
+  display: block;
+  margin-top: 5px;
+}
